@@ -103,7 +103,7 @@ export const generateVideoFromPrompt = async (prompt, duration, quality) => {
         // Upload to Cloudinary
         const uploadResult = await uploadToCloudinary(buffer, {
           resource_type: 'video',
-          folder: 'aisa_generated_videos'
+          folder: 'aiva_generated_videos'
         });
         logger.info(`[VERTEX VEO] Uploaded to Cloudinary: ${uploadResult.secure_url}`);
         return uploadResult.secure_url;
