@@ -142,24 +142,28 @@ app.use((err, req, res, next) => {
 const startServer = async () => {
   try {
     console.log("Starting server initialization...");
-    try {
-      await connectDB();
-      console.log("Database connection successful.");
-    } catch (dbErr) {
-      console.warn("⚠️  MongoDB connection failed. Server will start without database:");
-      console.warn(dbErr.message);
-      console.warn("Some features requiring database may not work properly.");
-    }
+    console.log("Starting Express server immediately for Cloud Run...");
 
-    console.log("Starting Express server...");
-    app.listen(PORT, () => {
+    // Start listening on port FIRST to satisfy Cloud Run startup probe
+    const server = app.listen(PORT, () => {
       console.log(`✅ A-Series Backend running on port ${PORT}`);
       console.log(`📡 CORS enabled for localhost ports`);
     });
+
+    // Attempt DB connection in background
+    connectDB().then(() => {
+      console.log("Database connection successful.");
+    }).catch((dbErr) => {
+      console.warn("⚠️  MongoDB connection failed. Server running without database:");
+      console.warn(dbErr.message);
+      console.warn("Some features requiring database may not work properly.");
+    });
+
   } catch (err) {
-    console.error("CRITICAL: Failed to start Express server:");
+    // Only catch truly fatal express errors here
+    console.error("CRITICAL: Unexpected error during server startup:");
     console.error(err);
-    process.exit(1);
+    // If we can't listen, Cloud Run will kill us anyway.
   }
 };
 

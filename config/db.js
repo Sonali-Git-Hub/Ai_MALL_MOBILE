@@ -3,13 +3,12 @@ import dns from 'dns';
 import { MONGO_URI } from './env.js';
 import logger from '../utils/logger.js';
 
-// Force IPv4 first and use Google DNS to avoid resolution issues
-dns.setDefaultResultOrder('ipv4first');
+// Force IPv4 first (optional but often helpful)
+// DNS settings removed for Cloud Run compatibility
 try {
-  dns.setServers(['8.8.8.8', '8.8.4.4']);
-  logger.info("Set custom DNS servers: 8.8.8.8, 8.8.4.4");
+  dns.setDefaultResultOrder('ipv4first');
 } catch (e) {
-  logger.warn("Failed to set custom DNS servers:", e);
+  // Ignore if not supported in older node versions
 }
 
 const connectDB = async () => {
