@@ -93,6 +93,19 @@ Boundaries:
 Primary objective:
 Support UWO and AI Mall™ users by delivering reliable, practical, and brand-aligned assistance.`;
 
+// Export genAI instance for multi-model support in chatRoutes
+export const genAIInstance = useVertexAI
+  ? {
+    getGenerativeModel: (options) => vertexAI.preview.getGenerativeModel(options)
+  }
+  : (genAI || {
+    getGenerativeModel: () => ({
+      generateContent: async () => {
+        throw new Error("Backend not configured: Missing GCP_PROJECT_ID (for Vertex) and GEMINI_API_KEY (for Gemini).");
+      }
+    })
+  });
+
 // Create generative model based on available initialization
 // Using .preview for latest model support
 export const generativeModel = useVertexAI
@@ -107,7 +120,7 @@ export const generativeModel = useVertexAI
     generationConfig: { maxOutputTokens: 4096 },
     systemInstruction: systemInstructionText,
   })
-  : genAI.getGenerativeModel({
+  : (genAI ? genAI.getGenerativeModel({
     model: modelName,
     safetySettings: [
       {
@@ -117,14 +130,16 @@ export const generativeModel = useVertexAI
     ],
     generationConfig: { maxOutputTokens: 4096 },
     systemInstruction: systemInstructionText,
+  }) : {
+    generateContent: async () => {
+      throw new Error("Backend not configured: Missing GCP_PROJECT_ID (for Vertex) and GEMINI_API_KEY (for Gemini).");
+    }
   });
 
-// Export genAI instance for multi-model support in chatRoutes
-export const genAIInstance = useVertexAI
-  ? {
-    getGenerativeModel: (options) => vertexAI.preview.getGenerativeModel(options)
-  }
-  : genAI;
+// Log initialization status
+if (!useVertexAI && !genAI) {
+  console.error("CRITICAL: Both Vertex AI and Gemini API initialization failed. App will crash on usage if env vars are not set.");
+}
 
 // Export vertexAI for compatibility
 export { vertexAI };
