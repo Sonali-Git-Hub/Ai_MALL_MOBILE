@@ -34,6 +34,9 @@ import personalTaskRoutes from "./routes/personalTaskRoutes.js";
 
 const app = express();
 
+// Trust proxy is required for Cloud Run / Load Balancers to get correct IP
+app.set('trust proxy', 1);
+
 // ULTRA-DEBUG: Log every single request to the server
 app.use((req, res, next) => {
   console.log(`[GLOBAL DEBUG] ${req.method} ${req.originalUrl}`);
@@ -52,9 +55,15 @@ app.use(cors({
       'http://localhost:3001',
       'https://ai-mall-de2a.onrender.com'
     ];
+
+    // Add dynamic frontend URL from environment if present
+    if (process.env.FRONTEND_URL) {
+      allowedOrigins.push(process.env.FRONTEND_URL);
+    }
+
     // Allow requests with no origin (like mobile apps or curl requests)
     if (!origin) return callback(null, true);
-    if (allowedOrigins.indexOf(origin) !== -1 || origin.startsWith('http://localhost')) {
+    if (allowedOrigins.indexOf(origin) !== -1 || origin.startsWith('http://localhost') || (process.env.FRONTEND_URL && origin === process.env.FRONTEND_URL)) {
       return callback(null, true);
     }
     const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
