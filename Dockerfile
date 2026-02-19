@@ -6,8 +6,9 @@ WORKDIR /app
 # (This signals libraries to run in fast mode and skips devDependency installation)
 ENV NODE_ENV=production
 
-# 2. Copy only package files first to allow Docker layer caching
+# 2. Copy dependency files
 COPY package*.json ./
+COPY fix_pdf_parse.js ./
 
 # 3. Install production dependencies
 # --omit=dev: Skips devDependencies
