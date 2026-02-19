@@ -14,10 +14,98 @@ route.get("/", verifyToken, async (req, res) => {
         const user = await userModel.findById(userId)
         res.status(200).json(user)
     } catch (error) {
-        res.send({ msg: "somthing went wrong" })
+        res.status(500).json({ msg: "Something went wrong" })
     }
-
 })
+
+// Support /notifications path used by PersonalizationContext
+route.get("/notifications", verifyToken, async (req, res) => {
+    try {
+        const Notification = (await import('../models/Notification.js')).default;
+        const notifications = await Notification.find({ userId: req.user.id })
+            .sort({ createdAt: -1 })
+            .limit(20);
+        res.json(notifications);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+route.delete("/notifications", verifyToken, async (req, res) => {
+    try {
+        const Notification = (await import('../models/Notification.js')).default;
+        await Notification.deleteMany({ userId: req.user.id });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+route.delete("/notifications/:id", verifyToken, async (req, res) => {
+    try {
+        const Notification = (await import('../models/Notification.js')).default;
+        await Notification.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Personalization endpoints (plural used by new frontend context)
+route.put("/personalizations", verifyToken, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { personalizations } = req.body;
+
+        const user = await userModel.findById(userId);
+        if (!user) return res.status(404).json({ error: "User not found" });
+
+        // Deep merge or overwrite
+        user.personalizations = { ...(user.personalizations || {}), ...personalizations };
+        user.markModified('personalizations');
+        await user.save();
+
+        res.json({ success: true, personalizations: user.personalizations });
+    } catch (err) {
+        console.error('[SYNC PERSONALIZATION ERROR]', err);
+        res.status(500).json({ error: "Failed to sync settings" });
+    }
+});
+
+// Alias for singular if any old code uses it
+route.put("/personalization", verifyToken, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const { personalization } = req.body;
+
+        const user = await userModel.findById(userId);
+        if (!user) return res.status(404).json({ error: "User not found" });
+
+        user.personalizations = { ...(user.personalizations || {}), personalization };
+        user.markModified('personalizations');
+        await user.save();
+
+        res.json({ success: true, personalizations: user.personalizations });
+    } catch (err) {
+        res.status(500).json({ error: "Failed to sync settings" });
+    }
+});
+
+route.post("/personalizations/reset", verifyToken, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const user = await userModel.findById(userId);
+        if (!user) return res.status(404).json({ error: "User not found" });
+
+        user.personalizations = {};
+        user.markModified('personalizations');
+        await user.save();
+
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: "Failed to reset settings" });
+    }
+});
 
 route.post("/upload", verifyToken, upload.single('file'), async (req, res) => {
     try {

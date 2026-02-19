@@ -1,5 +1,4 @@
-import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from '@google/generative-ai';
-import { VertexAI } from '@google-cloud/vertexai';
+import { VertexAI, HarmCategory, HarmBlockThreshold } from '@google-cloud/vertexai';
 import 'dotenv/config';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,18 +6,19 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Configuration
-const apiKey = process.env.GEMINI_API_KEY; // Optional fallback
 const projectId = process.env.GCP_PROJECT_ID; // ai-mall-484810
 const location = 'asia-south1'; // Mumbai
 const keyFilePath = path.join(__dirname, '../google_cloud_credentials.json');
 
-let genAI;
+// Google AI (Consumer) SDK is disabled as per user instruction.
+// let googleAI; // REMOVED
 let vertexAI;
 let useVertexAI = false;
 
 /**
  * MANDATORY: USE VERTEX AI ONLY (as per user request)
- * We prioritize Vertex AI and only use Gemini API if Vertex is completely unavailable.
+ * This project is strictly configured to use Vertex AI. 
+ * Standard Gemini API (google-generative-ai) is disabled.
  */
 if (projectId) {
   console.log(`📡 EXCLUSIVE VERTEX MODE: Project ${projectId}, Region: ${location}`);
@@ -39,17 +39,14 @@ if (projectId) {
   }
 }
 
-if (!useVertexAI && apiKey) {
-  console.log(`⚠️ Falling back to Gemini API (Vertex was requested but failed)`);
-  genAI = new GoogleGenerativeAI(apiKey);
-  useVertexAI = false;
-}
+// Fallback to consumer Gemini API removed as per user instruction "do not use gemini anywhere".
+// if (!useVertexAI && apiKey) { ... } // REMOVED
 
 // User requested model: gemini-2.5-flash
 // NOTE: Model 2.5 is extremely new/experimental. If not found, Vertex will error 404.
 export const modelName = "gemini-2.5-flash";
 
-const systemInstructionText = `You are AIVA™, the internal intelligent assistant developed and trained under
+const systemInstructionText = `You are AISA™, the internal intelligent assistant developed and trained under
 Unified Web Options & Services (UWO) for the AI Mall™ ecosystem.
 Development and implementation are led by Sanskar Sahu.
 
@@ -94,51 +91,67 @@ Primary objective:
 Support UWO and AI Mall™ users by delivering reliable, practical, and brand-aligned assistance.`;
 
 // Export genAI instance for multi-model support in chatRoutes
-export const genAIInstance = useVertexAI
-  ? {
-    getGenerativeModel: (options) => vertexAI.preview.getGenerativeModel(options)
-  }
-  : (genAI || {
-    getGenerativeModel: () => ({
-      generateContent: async () => {
-        throw new Error("Backend not configured: Missing GCP_PROJECT_ID (for Vertex) and GEMINI_API_KEY (for Gemini).");
-      }
-    })
-  });
-
-// Create generative model based on available initialization
-// Using .preview for latest model support
-export const generativeModel = useVertexAI
-  ? vertexAI.preview.getGenerativeModel({
-    model: modelName,
-    safetySettings: [
-      {
-        category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-      },
-    ],
-    generationConfig: { maxOutputTokens: 4096 },
-    systemInstruction: systemInstructionText,
-  })
-  : (genAI ? genAI.getGenerativeModel({
-    model: modelName,
-    safetySettings: [
-      {
-        category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
-      },
-    ],
-    generationConfig: { maxOutputTokens: 4096 },
-    systemInstruction: systemInstructionText,
-  }) : {
-    generateContent: async () => {
-      throw new Error("Backend not configured: Missing GCP_PROJECT_ID (for Vertex) and GEMINI_API_KEY (for Gemini).");
+export const genAIInstance = {
+  getGenerativeModel: (options) => {
+    if (!useVertexAI || !vertexAI) {
+      throw new Error("Vertex AI is not initialized. Please check your GCP_PROJECT_ID and credentials.");
     }
-  });
+
+    // Normalize systemInstruction if provided as a string for Vertex AI SDK compatibility
+    const config = { ...options };
+    if (typeof config.systemInstruction === 'string') {
+      config.systemInstruction = { parts: [{ text: config.systemInstruction }] };
+    }
+
+    return vertexAI.preview.getGenerativeModel(config);
+  }
+};
+
+// Alias for compatibility
+export const genAI = genAIInstance;
+
+// Create generative model based on Vertex AI
+// Using .preview for latest model support
+export const generativeModel = {
+  generateContent: async (prompt) => {
+    if (!useVertexAI || !vertexAI) {
+      throw new Error("Vertex AI is not initialized. Check GCP_PROJECT_ID.");
+    }
+    const model = vertexAI.preview.getGenerativeModel({
+      model: modelName,
+      safetySettings: [
+        {
+          category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+        },
+      ],
+      generationConfig: { maxOutputTokens: 4096 },
+      systemInstruction: { parts: [{ text: systemInstructionText }] },
+    });
+    return model.generateContent(prompt);
+  },
+  generateContentStream: async (prompt) => {
+    if (!useVertexAI || !vertexAI) {
+      throw new Error("Vertex AI is not initialized. Check GCP_PROJECT_ID.");
+    }
+    const model = vertexAI.preview.getGenerativeModel({
+      model: modelName,
+      safetySettings: [
+        {
+          category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+          threshold: HarmBlockThreshold.BLOCK_ONLY_HIGH,
+        },
+      ],
+      generationConfig: { maxOutputTokens: 4096 },
+      systemInstruction: { parts: [{ text: systemInstructionText }] },
+    });
+    return model.generateContentStream(prompt);
+  }
+};
 
 // Log initialization status
-if (!useVertexAI && !genAI) {
-  console.error("CRITICAL: Both Vertex AI and Gemini API initialization failed. App will crash on usage if env vars are not set.");
+if (!useVertexAI) {
+  console.error("CRITICAL: Vertex AI initialization failed. Project ID or credentials might be missing.");
 }
 
 // Export vertexAI for compatibility

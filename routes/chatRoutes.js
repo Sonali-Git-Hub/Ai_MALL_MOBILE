@@ -116,9 +116,9 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
 
       } catch (apiError) {
         console.error(`Error calling ${model}:`, apiError.response?.data || apiError.message);
-        // Fallback: Do not return 500. Let it fall through to Gemini logic.
-        // We will append a note to the final reply later if needed, or just let Gemini answer.
-        console.log(`Falling back to Gemini due to ${model} failure.`);
+        // Fallback: Do not return 500. Let it fall through to Vertex AI logic.
+        // We will append a note to the final reply later if needed, or just let Vertex answer.
+        console.log(`Falling back to Vertex AI due to ${model} failure.`);
       }
     }
     // Detect mode based on content and attachments
@@ -510,11 +510,11 @@ Do not output any other text or explanation if you are triggering these actions.
     const maxRetries = 3;
 
     const attemptGeneration = async () => {
-      console.log("[GEMINI] Starting generation attempt...");
+      console.log("[VERTEX] Starting generation attempt...");
 
       const tryModel = async (mName) => {
         try {
-          console.log(`[GEMINI] Trying model: ${mName}`);
+          console.log(`[VERTEX] Trying model: ${mName}`);
           // Always create fresh model instance with correct system instruction
           const model = genAIInstance.getGenerativeModel({
             model: mName,
@@ -536,7 +536,7 @@ Do not output any other text or explanation if you are triggering these actions.
           if (text) return text;
           throw new Error("Empty response");
         } catch (mErr) {
-          console.error(`[GEMINI] Model ${mName} failed:`, mErr.message);
+          console.error(`[VERTEX] Model ${mName} failed:`, mErr.message);
           throw mErr;
         }
       };

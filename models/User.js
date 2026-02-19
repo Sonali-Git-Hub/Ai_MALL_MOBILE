@@ -100,6 +100,10 @@ const userSchema = new mongoose.Schema({
             securityStatus: { type: String, default: "Shielded" }
         }
     },
+    personalizations: {
+        type: Object,
+        default: {}
+    },
     lastLogin: {
         type: Date
     }
