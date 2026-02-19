@@ -66,7 +66,7 @@ export const sendAdminNotification = async (ticket) => {
                     </div>
                     
                     <div style="text-align: center; margin-top: 30px;">
-                        <a href="http://localhost:5173/dashboard/admin" style="display: inline-block; background: #4f46e5; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold;">View in Admin Dashboard</a>
+                        <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/dashboard/admin" style="display: inline-block; background: #4f46e5; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold;">View in Admin Dashboard</a>
                     </div>
                 </div>
                 
@@ -181,7 +181,7 @@ export const sendVendorContactEmail = async ({ vendorEmail, vendorName, userName
                     </div>
                     
                     <div style="text-align: center; margin-top: 30px;">
-                        <a href="http://localhost:5173/vendor/support" style="display: inline-block; background: #8b5cf6; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold;">View in Dashboard</a>
+                        <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/vendor/support" style="display: inline-block; background: #8b5cf6; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold;">View in Dashboard</a>
                     </div>
                 </div>
                 
