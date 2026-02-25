@@ -1,0 +1,59 @@
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
+import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Load env variables
+dotenv.config({ path: path.join(__dirname, '.env') });
+
+const userSchema = new mongoose.Schema({
+    name: { type: String, required: true },
+    email: { type: String, required: true, unique: true },
+    password: { type: String, required: true },
+    isVerified: { type: Boolean, default: false },
+    role: { type: String, default: "user" },
+    isVendor: { type: Boolean, default: false }
+}, { timestamps: true });
+
+const User = mongoose.model('User', userSchema);
+
+async function seedAdmin() {
+    try {
+        await mongoose.connect(process.env.MONGODB_ATLAS_URI);
+        console.log('Connected to MongoDB');
+
+        const adminEmail = 'admin@uwo24.com';
+        const adminPassword = 'admin@1234';
+        const hashedPassword = await bcrypt.hash(adminPassword, 10);
+
+        const existingUser = await User.findOne({ email: adminEmail });
+
+        if (existingUser) {
+            existingUser.password = hashedPassword;
+            existingUser.role = 'admin';
+            existingUser.isVerified = true;
+            await existingUser.save();
+            console.log(`Admin user ${adminEmail} updated successfully.`);
+        } else {
+            await User.create({
+                name: 'System Admin',
+                email: adminEmail,
+                password: hashedPassword,
+                role: 'admin',
+                isVerified: true
+            });
+            console.log(`Admin user ${adminEmail} created successfully.`);
+        }
+
+        process.exit(0);
+    } catch (err) {
+        console.error('Error seeding admin:', err);
+        process.exit(1);
+    }
+}
+
+seedAdmin();
