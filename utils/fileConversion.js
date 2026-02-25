@@ -4,7 +4,7 @@ import mammoth from 'mammoth';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
 /**
- * File Conversion Service for AIVA
+ * File Conversion Service for AISA
  * Handles PDF ↔ DOCX conversions
  */
 
@@ -224,3 +224,4 @@ export async function convertFile(fileBuffer, sourceFormat, targetFormat) {
 }
 
 export { convertPdfToDocx, convertDocxToPdf, detectFileType, validateConversionRequest };
+

@@ -17,8 +17,8 @@ const RESTORE_AGENTS = [
         avatar: "/demo/scene1.png"
     },
     {
-        agentName: "AIVA™",
-        slug: "aiva",
+        agentName: "AISA™",
+        slug: "AISA",
         description: "Your intelligent personal secretary for tasks, reminders, and summaries.",
         pricing: { type: "Free" },
         status: "Live",
@@ -311,3 +311,4 @@ const seedDB = async () => {
 };
 
 seedDB();
+

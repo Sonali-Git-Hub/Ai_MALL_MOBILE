@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 /**
- * Search Service for AIVA
+ * Search Service for AISA
  * Integrates with external search APIs for real-time information
  */
 
@@ -118,3 +118,4 @@ function getMockSearchResults(query) {
 }
 
 export { SEARCH_API_KEY, SEARCH_ENGINE_ID, SEARCH_PROVIDER };
+

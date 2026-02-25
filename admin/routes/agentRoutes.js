@@ -21,7 +21,7 @@ route.get("/", async (req, res) => {
       // No filter - show all agents
     } else if (featured === 'true') {
       // Whitelist for Featured Agents on Landing Page
-      const permittedAgents = ['AIVA', 'AIBASE', 'AIBIZ', 'AICRAFT'];
+      const permittedAgents = ['AISA', 'AIBASE', 'AIBIZ', 'AICRAFT'];
 
       // Case-insensitive match for agentName
       filter.agentName = {
@@ -721,3 +721,4 @@ route.post('/admin/reject-deletion/:id', verifyToken, async (req, res) => {
 });
 
 export default route
+

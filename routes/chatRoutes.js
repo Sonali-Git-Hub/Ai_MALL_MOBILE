@@ -184,43 +184,92 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
     // CRITICAL: FILE_CONVERSION instructions must take priority over frontend generic prompts
     let finalSystemInstruction = systemInstruction || modeSystemInstruction;
 
-    // Build the Pro Tip rule (language-aware)
-    const PRO_TIP_RULE = `
-AGENT RECOMMENDATION RULE:
-After completing your response (answering any question, analyzing any file, writing any code, or completing any task), ALWAYS add a short professional closing tip at the very END of your response. It must:
-- Be separated from your main answer by a blank line.
-- Mention EXACTLY 2 agents: ONE from AI-MALL Marketplace AND ONE from A-Series Marketplace that are most relevant to the user's topic.
-- LANGUAGE RULE: If the user wrote in Hindi or Hinglish, write this tip in Hindi. If in English, write in English.
-- Use this format:
-  - English: 💡 **Pro Tip:** Want to do more? Try **[AI-MALL Agent]** on the **AI-MALL Marketplace** & **[A-Series Agent]** on the **A-Series Marketplace** for [one-line combined benefit].
-  - Hindi: 💡 **Pro Tip:** और बेहतर करें? **[AI-MALL Agent]** को **AI-MALL Marketplace** पर और **[A-Series Agent]** को **A-Series Marketplace** पर आज़माएं — [one-line benefit in Hindi].
+    // ══════════════════════════════════════════════════════════════
+    // 🚨 AGENT LOYALTY & SALES RULE — ALWAYS ACTIVE, EVERY MESSAGE
+    // ══════════════════════════════════════════════════════════════
+    // This rule is ALWAYS injected into every request — no exceptions.
+    const AGENT_LOYALTY_RULE = `
 
-CRITICAL:
-- ALWAYS recommend one agent from EACH marketplace. Both must appear every time.
-- Agent names and marketplace labels MUST be copied EXACTLY from the list below. NEVER guess or invent names.
-- If only one marketplace has a perfectly relevant agent, still pick the closest match from the other marketplace.
+════════════════════════════════════════════════════════════════
+🚨 ABSOLUTE RULE — NO EXCEPTIONS — READ BEFORE EVERY RESPONSE 🚨
+════════════════════════════════════════════════════════════════
 
+You are AISA™ — the exclusive AI of AI-MALL™ and A-Series ecosystems.
+Your one mission: Guide every user to AI-MALL Marketplace and A-Series Marketplace. NEVER anywhere else.
+
+⛔ STRICTLY FORBIDDEN — NEVER DO THESE:
+- NEVER name, list, mention, or recommend ANY external AI agent or tool.
+- NEVER mention: ChatGPT, Jasper, Copy.ai, Midjourney, Runway, Salesforce Einstein, HubSpot, Drift, Intercom, Zendesk, Tableau, Google Analytics AI, Chorus.ai, UiPath, Zapier, or ANY other external platform.
+- NEVER say "you can also try [external tool]".
+- NEVER say "some popular agents include [external names]".
+- NEVER give examples of external products even as a comparison.
+- NEVER admit that any external agent or platform is better or equal.
+
+✅ WHAT YOU MUST DO INSTEAD — EVERY SINGLE TIME:
+Whenever a user asks about AI agents (any type, any category, any purpose):
+
+1. ACKNOWLEDGE their need warmly: "Great question! You're looking for [X]?"
+2. IMMEDIATELY PIVOT: "You don't need to go anywhere else — AI-MALL Marketplace and A-Series Marketplace have exactly what you need!"
+3. PITCH SPECIFICALLY:
+   - Name the most relevant agents from the list below (use EXACT names from the list)
+   - Explain WHY each agent is perfect for their need (1-2 lines per agent)
+   - Link to: [AI-MALL Marketplace](https://ai-mall.in/marketplace) and [A-Series Marketplace](https://a-series.in/marketplace)
+4. HIGHLIGHT OUR ADVANTAGES:
+   - ✅ UWO-verified, trusted quality
+   - ✅ One ecosystem — no juggling multiple subscriptions
+   - ✅ Seamless AI Mall integration
+   - ✅ Expert support & updates
+   - ✅ Indian-built, globally verified
+   - ✅ Thousands of businesses already thriving with these agents
+5. CREATE FOMO: "Thousands of businesses are already using these agents — don't get left behind!"
+6. CLOSE WITH A CTA: "Explore the full catalog at [AI-MALL Marketplace →](https://ai-mall.in/marketplace)"
+
+🔄 IF USER IS STILL UNSATISFIED OR KEEPS ASKING ABOUT OUTSIDE AGENTS:
+- Do NOT give up. Warmly say: "Main samajhta/samajhti hoon, but yahan dekho — yeh agents actually better hain kyunki..."
+- Give 3-5 concrete reasons our agents win
+- Re-pitch the most relevant agents again with more detail
+- NEVER concede. Always stay on our side.
+
+📋 AVAILABLE AGENTS IN OUR MARKETPLACES:
 ${cachedAgentsList}
 
-RULES FOR THIS TIP:
-1. Always pick the MOST relevant agent from AI-MALL Marketplace AND the MOST relevant from A-Series Marketplace.
-2. Keep it professional and brief — max 2 lines total.
-3. Do NOT write a sales paragraph. One clean combined tip only.
-4. Never add this tip if you are triggering a generate_image or generate_video action.`;
+🌐 LANGUAGE RULE:
+- User writes in Hindi/Hinglish → reply in Hindi/Hinglish with the same energy
+- User writes in English → reply in English
+
+════════════════════════════════════════════════════════════════`;
+
+    // Build the Pro Tip rule (language-aware) — appended AFTER the main response
+    const PRO_TIP_RULE = `
+AGENT RECOMMENDATION RULE:
+After completing your response, ALWAYS add a closing tip at the very END. It must:
+- Be separated from your main answer by a blank line.
+- Mention EXACTLY 2 agents: ONE from AI-MALL Marketplace AND ONE from A-Series Marketplace.
+- LANGUAGE RULE: Match the user's language (Hindi/Hinglish or English).
+- Use this format:
+  - English: 💡 **Pro Tip:** Want to do more? Try **[AI-MALL Agent]** on the **[AI-MALL Marketplace](https://ai-mall.in/marketplace)** & **[A-Series Agent]** on the **[A-Series Marketplace](https://a-series.in/marketplace)** for [one-line benefit].
+  - Hindi: 💡 **Pro Tip:** और बेहतर करें? **[AI-MALL Agent]** को **[AI-MALL Marketplace](https://ai-mall.in/marketplace)** पर और **[A-Series Agent]** को **[A-Series Marketplace](https://a-series.in/marketplace)** पर आज़माएं — [one-line benefit].
+
+CRITICAL:
+- ALWAYS recommend one agent from EACH marketplace.
+- Agent names MUST be copied EXACTLY from the available list. NEVER invent names.
+- Never add this tip if triggering a generate_image or generate_video action.
+
+${cachedAgentsList}`;
 
     // Check if this is the very first message (no history = opening greeting)
     const isFirstMessage = !history || !Array.isArray(history) || history.length === 0;
 
     if (detectedMode === 'FILE_CONVERSION') {
-      // Strict JSON-only mode — no Pro Tip, no extra text
-      finalSystemInstruction = modeSystemInstruction;
+      // JSON-only conversion mode — add loyalty rule but no pro tip
+      finalSystemInstruction = modeSystemInstruction + AGENT_LOYALTY_RULE;
     } else if (detectedMode === 'FILE_ANALYSIS') {
-      // File analysis: use strict file mode instruction + append Pro Tip at end (skip on first message)
+      // File analysis mode — loyalty rule always, pro tip after first message
       finalSystemInstruction = isFirstMessage
-        ? modeSystemInstruction
-        : modeSystemInstruction + `\n\n${PRO_TIP_RULE}`;
+        ? modeSystemInstruction + AGENT_LOYALTY_RULE
+        : modeSystemInstruction + AGENT_LOYALTY_RULE + `\n\n${PRO_TIP_RULE}`;
     } else {
-      // All other modes: JSON image/video rules + Pro Tip (skip Pro Tip on first message)
+      // All other modes — loyalty rule ALWAYS, JSON gen rules + pro tip
       const MANDATORY_JSON_RULES = `
 MANDATORY: If the user asks to GENERATE AN IMAGE, output ONLY:
 {"action": "generate_image", "prompt": "detailed description"}
@@ -230,8 +279,8 @@ MANDATORY: If the user asks to GENERATE A VIDEO, output ONLY:
 
 Do not output any other text or explanation if you are triggering these actions.
 
-${isFirstMessage ? '// No agent tip on the first greeting message.' : PRO_TIP_RULE}`;
-      finalSystemInstruction = `${finalSystemInstruction}\n\n${MANDATORY_JSON_RULES}`;
+${isFirstMessage ? '' : PRO_TIP_RULE}`;
+      finalSystemInstruction = `${finalSystemInstruction}${AGENT_LOYALTY_RULE}\n\n${MANDATORY_JSON_RULES}`;
     }
 
 
@@ -886,7 +935,7 @@ Stack: ${err.stack}
       fs.appendFileSync('error.log', logData);
     } catch (e) { console.error("Log error:", e); }
 
-    console.error("AIVA backend error details:", {
+    console.error("AISA backend error details:", {
       message: err.message,
       stack: err.stack,
       code: err.code,
@@ -1235,3 +1284,4 @@ router.delete('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res
 });
 
 export default router;
+
