@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import express from "express"
 import ChatSession from "../models/ChatSession.js"
+import Agent from "../models/Agents.js"
 import { generativeModel, genAIInstance, modelName as primaryModelName } from "../config/vertex.js";
 import userModel from "../models/User.js";
 import Guest from "../models/Guest.js";
@@ -21,6 +22,9 @@ import axios from "axios";
 
 
 const router = express.Router();
+
+let cachedAgentsList = "Here are the REAL agents currently available in the AI-MALL and A-Series marketplaces:\n- AIBOT (Best for generic tasks)\n- AICRAFT (Best for creative jobs)\n(Note: Agent list is still loading...)";
+let lastAgentFetch = 0;
 
 // Helper to check guest limits
 const checkGuestLimits = async (req, sessionId) => {
@@ -55,6 +59,41 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
     const limitCheck = await checkGuestLimits(req, sessionId);
     if (!limitCheck.allowed) {
       return res.status(403).json({ error: "LIMIT_REACHED", reason: limitCheck.reason });
+    }
+
+    // Fetch live agents for AISA context caching (every 60000ms / 1 min)
+    if (Date.now() - lastAgentFetch > 60000) {
+      try {
+        const approvedAgents = await Agent.find({
+          $or: [{ status: 'Live' }, { status: 'active' }],
+          reviewStatus: 'Approved'
+        }).select('agentName category description url vendor').lean();
+
+        if (approvedAgents && approvedAgents.length > 0) {
+          const categorized = {};
+          approvedAgents.forEach(a => {
+            const cat = a.category || "General";
+            if (!categorized[cat]) categorized[cat] = [];
+            // Determine marketplace from URL and vendor info
+            const agentUrl = (a.url || '').toLowerCase();
+            const vendorName = (a.vendor?.vendorName || '').toLowerCase();
+            const isASeries = agentUrl.includes('a-series') || agentUrl.includes('aseries') || agentUrl.includes('/series')
+              || vendorName.includes('a-series') || vendorName.includes('aseries');
+            const marketplace = isASeries ? 'A-Series Marketplace' : 'AI-MALL Marketplace';
+            const desc = a.description ? a.description.substring(0, 100).replace(/\n/g, ' ') + '...' : cat;
+            categorized[cat].push(`- ${a.agentName} [${marketplace}] (Best for: ${desc})`);
+          });
+
+          let contextStr = "Here are the REAL agents currently available, with their correct marketplace:\n";
+          for (const [cat, agentsList] of Object.entries(categorized)) {
+            contextStr += `Category [${cat}]:\n${agentsList.slice(0, 4).join('\n')}\n`; // Top 4 per category
+          }
+          cachedAgentsList = contextStr;
+        }
+        lastAgentFetch = Date.now();
+      } catch (e) {
+        console.error("Agent fetch for context failed:", e);
+      }
     }
 
     // --- MULTI-MODEL DISPATCHER ---
@@ -144,10 +183,44 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
     // Use mode-specific system instruction, or fallback to provided systemInstruction
     // CRITICAL: FILE_CONVERSION instructions must take priority over frontend generic prompts
     let finalSystemInstruction = systemInstruction || modeSystemInstruction;
-    if (detectedMode === 'FILE_CONVERSION' || detectedMode === 'FILE_ANALYSIS') {
+
+    // Build the Pro Tip rule (language-aware)
+    const PRO_TIP_RULE = `
+AGENT RECOMMENDATION RULE:
+After completing your response (answering any question, analyzing any file, writing any code, or completing any task), ALWAYS add a short professional closing tip at the very END of your response. It must:
+- Be separated from your main answer by a blank line.
+- Mention EXACTLY 2 agents: ONE from AI-MALL Marketplace AND ONE from A-Series Marketplace that are most relevant to the user's topic.
+- LANGUAGE RULE: If the user wrote in Hindi or Hinglish, write this tip in Hindi. If in English, write in English.
+- Use this format:
+  - English: 💡 **Pro Tip:** Want to do more? Try **[AI-MALL Agent]** on the **AI-MALL Marketplace** & **[A-Series Agent]** on the **A-Series Marketplace** for [one-line combined benefit].
+  - Hindi: 💡 **Pro Tip:** और बेहतर करें? **[AI-MALL Agent]** को **AI-MALL Marketplace** पर और **[A-Series Agent]** को **A-Series Marketplace** पर आज़माएं — [one-line benefit in Hindi].
+
+CRITICAL:
+- ALWAYS recommend one agent from EACH marketplace. Both must appear every time.
+- Agent names and marketplace labels MUST be copied EXACTLY from the list below. NEVER guess or invent names.
+- If only one marketplace has a perfectly relevant agent, still pick the closest match from the other marketplace.
+
+${cachedAgentsList}
+
+RULES FOR THIS TIP:
+1. Always pick the MOST relevant agent from AI-MALL Marketplace AND the MOST relevant from A-Series Marketplace.
+2. Keep it professional and brief — max 2 lines total.
+3. Do NOT write a sales paragraph. One clean combined tip only.
+4. Never add this tip if you are triggering a generate_image or generate_video action.`;
+
+    // Check if this is the very first message (no history = opening greeting)
+    const isFirstMessage = !history || !Array.isArray(history) || history.length === 0;
+
+    if (detectedMode === 'FILE_CONVERSION') {
+      // Strict JSON-only mode — no Pro Tip, no extra text
       finalSystemInstruction = modeSystemInstruction;
+    } else if (detectedMode === 'FILE_ANALYSIS') {
+      // File analysis: use strict file mode instruction + append Pro Tip at end (skip on first message)
+      finalSystemInstruction = isFirstMessage
+        ? modeSystemInstruction
+        : modeSystemInstruction + `\n\n${PRO_TIP_RULE}`;
     } else {
-      // Only add standard rules for non-specialized modes to avoid instruction collision
+      // All other modes: JSON image/video rules + Pro Tip (skip Pro Tip on first message)
       const MANDATORY_JSON_RULES = `
 MANDATORY: If the user asks to GENERATE AN IMAGE, output ONLY:
 {"action": "generate_image", "prompt": "detailed description"}
@@ -155,9 +228,12 @@ MANDATORY: If the user asks to GENERATE AN IMAGE, output ONLY:
 MANDATORY: If the user asks to GENERATE A VIDEO, output ONLY:
 {"action": "generate_video", "prompt": "detailed description"}
 
-Do not output any other text or explanation if you are triggering these actions.`;
+Do not output any other text or explanation if you are triggering these actions.
+
+${isFirstMessage ? '// No agent tip on the first greeting message.' : PRO_TIP_RULE}`;
       finalSystemInstruction = `${finalSystemInstruction}\n\n${MANDATORY_JSON_RULES}`;
     }
+
 
     // Add conversation history if available
     if (history && Array.isArray(history)) {
@@ -552,7 +628,43 @@ Do not output any other text or explanation if you are triggering these actions.
     // --- SKIP GENERATION IF CONVERSION SUCCESSFUL ---
     if (conversionResult && conversionResult.success) {
       console.log("[CHAT] Conversion successful, skipping text generation.");
-      reply = conversionResult.message || "Here is your converted document.";
+      const convMsg = conversionResult.message || "Here is your converted document.";
+
+      // Build a language-aware Pro Tip for document conversion with REAL agent names
+      const isHindi = (detectedLanguage || language || '').toLowerCase().includes('hindi')
+        || /[\u0900-\u097F]/.test(content || '');
+
+      // Dynamically extract document/content-relevant agent names from cachedAgentsList
+      const docKeywords = ['document', 'pdf', 'content', 'writing', 'word', 'file', 'convert', 'text', 'doc'];
+      const agentLines = cachedAgentsList.split('\n').filter(line => line.trim().startsWith('-'));
+
+      // Find best match from AI-MALL Marketplace
+      const aimallAgent = agentLines.find(line =>
+        line.includes('[AI-MALL Marketplace]') &&
+        docKeywords.some(kw => line.toLowerCase().includes(kw))
+      ) || agentLines.find(line => line.includes('[AI-MALL Marketplace]'));
+
+      // Find best match from A-Series Marketplace
+      const aseriesAgent = agentLines.find(line =>
+        line.includes('[A-Series Marketplace]') &&
+        docKeywords.some(kw => line.toLowerCase().includes(kw))
+      ) || agentLines.find(line => line.includes('[A-Series Marketplace]'));
+
+      // Extract just the agent name (format: "- AgentName [Marketplace] (Best for: ...)")
+      const extractName = (line) => {
+        if (!line) return null;
+        const match = line.match(/^-\s+(.+?)\s+\[/);
+        return match ? match[1].trim() : null;
+      };
+
+      const aimallName = extractName(aimallAgent) || 'AI-MALL Marketplace';
+      const aseriesName = extractName(aseriesAgent) || 'A-Series Marketplace';
+
+      const convProTip = isHindi
+        ? `\n\n💡 **Pro Tip:** और बेहतर करें? **${aimallName}** को **AI-MALL Marketplace** पर और **${aseriesName}** को **A-Series Marketplace** पर आज़माएं — स्मार्ट डॉक्युमेंट मैनेजमेंट और ऑटोमेशन के लिए।`
+        : `\n\n💡 **Pro Tip:** Want to do more with documents? Try **${aimallName}** on the **AI-MALL Marketplace** & **${aseriesName}** on the **A-Series Marketplace** for automated document processing and smart summaries.`;
+
+      reply = convMsg + convProTip;
     } else {
       while (retryCount < maxRetries) {
         try {
@@ -744,7 +856,9 @@ Do not output any other text or explanation if you are triggering these actions.
           fileName: conversionResult.fileName,
           mimeType: conversionResult.mimeType
         };
-        finalResponse.reply = conversionResult.message || reply;
+        // Use `reply` which already has the Pro Tip appended (set during SKIP GENERATION block)
+        // Fallback to conversionResult.message only if reply is somehow empty
+        finalResponse.reply = reply || conversionResult.message;
       } else {
         finalResponse.reply = `Conversion failed: ${conversionResult.error}`;
       }

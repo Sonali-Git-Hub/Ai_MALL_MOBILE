@@ -1,0 +1,36 @@
+
+Timestamp: 2026-02-25T07:13:53.182Z
+Error: Model generation failed: [VertexAI.ClientError]: got status: 429 Too Many Requests. {"error":{"code":429,"message":"Resource exhausted. Please try again later. Please refer to https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429 for more details.","status":"RESOURCE_EXHAUSTED"}}
+Code: undefined
+Env Project: ai-mall-484810
+Env Creds Path: 'undefined'
+Creds File Exists: N/A
+Stack: Error: Model generation failed: [VertexAI.ClientError]: got status: 429 Too Many Requests. {"error":{"code":429,"message":"Resource exhausted. Please try again later. Please refer to https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429 for more details.","status":"RESOURCE_EXHAUSTED"}}
+    at attemptGeneration (file:///C:/Users/Intel/Desktop/AI-MALL/AIMALL-Backend/routes/chatRoutes.js:624:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///C:/Users/Intel/Desktop/AI-MALL/AIMALL-Backend/routes/chatRoutes.js:671:19
+-------------------------------------------
+
+Timestamp: 2026-02-25T07:14:41.430Z
+Error: Model generation failed: [VertexAI.ClientError]: got status: 429 Too Many Requests. {"error":{"code":429,"message":"Resource exhausted. Please try again later. Please refer to https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429 for more details.","status":"RESOURCE_EXHAUSTED"}}
+Code: undefined
+Env Project: ai-mall-484810
+Env Creds Path: 'undefined'
+Creds File Exists: N/A
+Stack: Error: Model generation failed: [VertexAI.ClientError]: got status: 429 Too Many Requests. {"error":{"code":429,"message":"Resource exhausted. Please try again later. Please refer to https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429 for more details.","status":"RESOURCE_EXHAUSTED"}}
+    at attemptGeneration (file:///C:/Users/Intel/Desktop/AI-MALL/AIMALL-Backend/routes/chatRoutes.js:624:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///C:/Users/Intel/Desktop/AI-MALL/AIMALL-Backend/routes/chatRoutes.js:671:19
+-------------------------------------------
+
+Timestamp: 2026-02-25T07:16:05.770Z
+Error: Model generation failed: [VertexAI.ClientError]: got status: 429 Too Many Requests. {"error":{"code":429,"message":"Resource exhausted. Please try again later. Please refer to https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429 for more details.","status":"RESOURCE_EXHAUSTED"}}
+Code: undefined
+Env Project: ai-mall-484810
+Env Creds Path: 'undefined'
+Creds File Exists: N/A
+Stack: Error: Model generation failed: [VertexAI.ClientError]: got status: 429 Too Many Requests. {"error":{"code":429,"message":"Resource exhausted. Please try again later. Please refer to https://cloud.google.com/vertex-ai/generative-ai/docs/error-code-429 for more details.","status":"RESOURCE_EXHAUSTED"}}
+    at attemptGeneration (file:///C:/Users/Intel/Desktop/AI-MALL/AIMALL-Backend/routes/chatRoutes.js:624:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///C:/Users/Intel/Desktop/AI-MALL/AIMALL-Backend/routes/chatRoutes.js:671:19
+-------------------------------------------
