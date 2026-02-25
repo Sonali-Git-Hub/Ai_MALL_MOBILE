@@ -13,7 +13,7 @@ async function createAdmin() {
         console.log('Connected.');
 
         const email = 'admin@uwo24.com';
-        const password = 'admin@123';
+        const password = 'admin@1234';
         const hashedPassword = await bcrypt.hash(password, 10);
 
         const result = await mongoose.connection.db.collection('users').updateOne(
