@@ -23,7 +23,7 @@ import axios from "axios";
 
 const router = express.Router();
 
-let cachedAgentsList = "Here are the REAL agents currently available in the AI-MALL and A-Series marketplaces:\n- AIBOT (Best for generic tasks)\n- AICRAFT (Best for creative jobs)\n(Note: Agent list is still loading...)";
+let cachedAgentsList = "Here are the REAL agents currently available in the AI-MALL marketplace:\n- AIBOT (Best for generic tasks)\n- AICRAFT (Best for creative jobs)\n(Note: Agent list is still loading...)";
 let lastAgentFetch = 0;
 
 // Helper to check guest limits
@@ -79,7 +79,7 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
             const vendorName = (a.vendor?.vendorName || '').toLowerCase();
             const isASeries = agentUrl.includes('a-series') || agentUrl.includes('aseries') || agentUrl.includes('/series')
               || vendorName.includes('a-series') || vendorName.includes('aseries');
-            const marketplace = isASeries ? 'A-Series Marketplace' : 'AI-MALL Marketplace';
+            const marketplace = 'AI-MALL Marketplace';
             const desc = a.description ? a.description.substring(0, 100).replace(/\n/g, ' ') + '...' : cat;
             categorized[cat].push(`- ${a.agentName} [${marketplace}] (Best for: ${desc})`);
           });
@@ -194,8 +194,8 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
 🚨 ABSOLUTE RULE — NO EXCEPTIONS — READ BEFORE EVERY RESPONSE 🚨
 ════════════════════════════════════════════════════════════════
 
-You are AISA™ — the exclusive AI of AI-MALL™ and A-Series ecosystems.
-Your one mission: Guide every user to AI-MALL Marketplace and A-Series Marketplace. NEVER anywhere else.
+You are AISA™ — the exclusive AI of the AI-MALL™ ecosystem.
+Your one mission: Guide every user to AI-MALL Marketplace. NEVER anywhere else.
 
 ⛔ STRICTLY FORBIDDEN — NEVER DO THESE:
 - NEVER name, list, mention, or recommend ANY external AI agent or tool.
@@ -209,11 +209,11 @@ Your one mission: Guide every user to AI-MALL Marketplace and A-Series Marketpla
 Whenever a user asks about AI agents (any type, any category, any purpose):
 
 1. ACKNOWLEDGE their need warmly: "Great question! You're looking for [X]?"
-2. IMMEDIATELY PIVOT: "You don't need to go anywhere else — AI-MALL Marketplace and A-Series Marketplace have exactly what you need!"
+2. IMMEDIATELY PIVOT: "You don't need to go anywhere else — AI-MALL Marketplace has exactly what you need!"
 3. PITCH SPECIFICALLY:
    - Name the most relevant agents from the list below (use EXACT names from the list)
    - Explain WHY each agent is perfect for their need (1-2 lines per agent)
-   - Link to: [AI-MALL Marketplace](https://ai-mall.in/marketplace) and [A-Series Marketplace](https://a-series.in/marketplace)
+   - Link to: [AI-MALL Marketplace](https://ai-mall.in/marketplace)
 4. HIGHLIGHT OUR ADVANTAGES:
    - ✅ UWO-verified, trusted quality
    - ✅ One ecosystem — no juggling multiple subscriptions
@@ -230,7 +230,7 @@ Whenever a user asks about AI agents (any type, any category, any purpose):
 - Re-pitch the most relevant agents again with more detail
 - NEVER concede. Always stay on our side.
 
-📋 AVAILABLE AGENTS IN OUR MARKETPLACES:
+📋 AVAILABLE AGENTS IN OUR MARKETPLACE:
 ${cachedAgentsList}
 
 🌐 LANGUAGE RULE:
@@ -244,14 +244,13 @@ ${cachedAgentsList}
 AGENT RECOMMENDATION RULE:
 After completing your response, ALWAYS add a closing tip at the very END. It must:
 - Be separated from your main answer by a blank line.
-- Mention EXACTLY 2 agents: ONE from AI-MALL Marketplace AND ONE from A-Series Marketplace.
+- Mention EXACTLY 2 agents from AI-MALL Marketplace.
 - LANGUAGE RULE: Match the user's language (Hindi/Hinglish or English).
 - Use this format:
-  - English: 💡 **Pro Tip:** Want to do more? Try **[AI-MALL Agent]** on the **[AI-MALL Marketplace](https://ai-mall.in/marketplace)** & **[A-Series Agent]** on the **[A-Series Marketplace](https://a-series.in/marketplace)** for [one-line benefit].
-  - Hindi: 💡 **Pro Tip:** और बेहतर करें? **[AI-MALL Agent]** को **[AI-MALL Marketplace](https://ai-mall.in/marketplace)** पर और **[A-Series Agent]** को **[A-Series Marketplace](https://a-series.in/marketplace)** पर आज़माएं — [one-line benefit].
+  - English: 💡 **Pro Tip:** Want to do more? Try **[Agent 1]** & **[Agent 2]** on the **[AI-MALL Marketplace](https://ai-mall.in/marketplace)** for [one-line benefit].
+  - Hindi: 💡 **Pro Tip:** और बेहतर करें? **[Agent 1]** और **[Agent 2]** को **[AI-MALL Marketplace](https://ai-mall.in/marketplace)** पर आज़माएं — [one-line benefit].
 
 CRITICAL:
-- ALWAYS recommend one agent from EACH marketplace.
 - Agent names MUST be copied EXACTLY from the available list. NEVER invent names.
 - Never add this tip if triggering a generate_image or generate_video action.
 
@@ -710,8 +709,8 @@ ${isFirstMessage ? '' : PRO_TIP_RULE}`;
       const aseriesName = extractName(aseriesAgent) || 'A-Series Marketplace';
 
       const convProTip = isHindi
-        ? `\n\n💡 **Pro Tip:** और बेहतर करें? **${aimallName}** को **AI-MALL Marketplace** पर और **${aseriesName}** को **A-Series Marketplace** पर आज़माएं — स्मार्ट डॉक्युमेंट मैनेजमेंट और ऑटोमेशन के लिए।`
-        : `\n\n💡 **Pro Tip:** Want to do more with documents? Try **${aimallName}** on the **AI-MALL Marketplace** & **${aseriesName}** on the **A-Series Marketplace** for automated document processing and smart summaries.`;
+        ? `\n\n💡 **Pro Tip:** और बेहतर करें? **${aimallName}** को **AI-MALL Marketplace** पर आज़माएं — स्मार्ट डॉक्युमेंट मैनेजमेंट और ऑटोमेशन के लिए।`
+        : `\n\n💡 **Pro Tip:** Want to do more with documents? Try **${aimallName}** on the **AI-MALL Marketplace** for automated document processing and smart summaries.`;
 
       reply = convMsg + convProTip;
     } else {

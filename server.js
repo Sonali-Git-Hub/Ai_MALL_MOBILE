@@ -112,7 +112,7 @@ const startServer = async () => {
 
     // Start listening on port FIRST to satisfy Cloud Run startup probe
     const server = app.listen(PORT, () => {
-      console.log(`✅ A-Series Backend running on port ${PORT}`);
+      console.log(`✅ AI Mall Backend running on port ${PORT}`);
       console.log(`📡 CORS enabled for localhost ports`);
     });
 
