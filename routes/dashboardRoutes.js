@@ -41,7 +41,8 @@ router.get('/admin/stats', async (req, res) => {
       recentReports,
       financialsData,
       usageCountsData,
-      totalVendors
+      totalVendors,
+      pendingVendorApprovalsCount
     ] = await Promise.all([
       User.countDocuments(),
       Agent.find().sort({ updatedAt: -1 }),
@@ -66,7 +67,8 @@ router.get('/admin/stats', async (req, res) => {
         { $unwind: "$agents" },
         { $group: { _id: "$agents", count: { $sum: 1 } } }
       ]),
-      User.countDocuments({ isVendor: true })
+      User.countDocuments({ isVendor: true }),
+      User.countDocuments({ isVendor: true, vendorStatus: 'pending' })
     ]);
 
     const usageMap = (usageCountsData || []).reduce((acc, item) => {
@@ -97,6 +99,7 @@ router.get('/admin/stats', async (req, res) => {
       totalVendors: totalVendors,
       activeAgents: activeAgentsCount,
       pendingApprovals: pendingApprovalsCount,
+      pendingVendorApprovals: pendingVendorApprovalsCount,
       totalRevenue: financials.grossSales,
       openComplaints: openComplaintsCount,
       recentActivity,

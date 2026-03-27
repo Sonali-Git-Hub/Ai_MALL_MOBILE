@@ -2,11 +2,25 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import Agent from '../models/Agents.js';
 import nodemailer from 'nodemailer';
 import { verifyToken } from '../middleware/authorization.js';
 import { sendVendorApprovalEmail, sendVendorRejectionEmail } from '../services/emailService.js';
 
 const router = express.Router();
+
+const GET_ADMIN_EMAILS = () => [
+    process.env.ADMIN_EMAIL,
+    'aditilakhera0@gmail.com',
+    'admin@uwo24.com',
+    'admin@aimall.com'
+].filter(Boolean);
+
+const isUserAdmin = (user) => {
+    if (!user) return false;
+    const adminEmails = GET_ADMIN_EMAILS();
+    return user.role?.toLowerCase() === 'admin' || adminEmails.includes(user.email);
+};
 
 // Email configuration
 const createTransporter = () => {
@@ -237,10 +251,7 @@ router.get('/status/:email', async (req, res) => {
 // GET /api/vendor/admin/pending - Get Pending Vendors (Admin Only)
 router.get('/admin/pending', verifyToken, async (req, res) => {
     try {
-        // Check if user is admin (Role based OR specific email override)
-        const isAdminUser = req.user.role === 'admin' || req.user.email === 'admin@uwo24.com';
-
-        if (!isAdminUser) {
+        if (!isUserAdmin(req.user)) {
             return res.status(403).json({
                 success: false,
                 message: 'Admin access required'
@@ -253,6 +264,11 @@ router.get('/admin/pending', verifyToken, async (req, res) => {
         })
             .select('name email companyName companyType vendorRegisteredAt')
             .sort({ vendorRegisteredAt: -1 });
+
+        console.log(`[DEBUG] Found ${pendingVendors.length} pending vendors.`);
+        if (pendingVendors.length > 0) {
+            console.log(`[DEBUG] Pending IDs: ${pendingVendors.map(v => v._id).join(', ')}`);
+        }
 
         res.json({
             success: true,
@@ -269,49 +285,12 @@ router.get('/admin/pending', verifyToken, async (req, res) => {
     }
 });
 
-// GET /api/vendor/admin/all - Get All Vendors (Admin Only)
-router.get('/admin/all', verifyToken, async (req, res) => {
-    try {
-        if (req.user.role !== 'admin' && req.user.email !== 'admin@uwo24.com') {
-            return res.status(403).json({
-                success: false,
-                message: 'Admin access required'
-            });
-        }
-
-        const { status } = req.query;
-        let query = { isVendor: true };
-        console.log(`[VENDOR DEBUG] Fetching vendors for ${req.user.email}. Query status: ${status}`);
-
-        if (status && status !== 'all') {
-            query.vendorStatus = status;
-        }
-
-        const vendors = await User.find(query)
-            .select('name email companyName companyType vendorStatus vendorRegisteredAt vendorApprovedAt vendorRejectedAt rejectionReason bio description avatar')
-            .sort({ vendorRegisteredAt: -1 });
-
-        console.log(`[VENDOR DEBUG] Found ${vendors.length} vendors with isVendor: true`);
-        res.json({
-            success: true,
-            vendors,
-            count: vendors.length
-        });
-
-    } catch (error) {
-        console.error('Fetch vendors error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Failed to fetch vendors'
-        });
-    }
-});
+// Removed duplicate all vendors route
 
 // PATCH /api/vendor/admin/approve/:id - Approve Vendor (Admin Only)
 router.patch('/admin/approve/:id', verifyToken, async (req, res) => {
     try {
-        const adminEmail = process.env.ADMIN_EMAIL || 'aditilakhera0@gmail.com';
-        if (req.user.role?.toLowerCase() !== 'admin' && req.user.email !== adminEmail) {
+        if (!isUserAdmin(req.user)) {
             return res.status(403).json({
                 success: false,
                 message: 'Admin access required'
@@ -362,8 +341,7 @@ router.patch('/admin/approve/:id', verifyToken, async (req, res) => {
 // PATCH /api/vendor/admin/reject/:id - Reject Vendor (Admin Only)
 router.patch('/admin/reject/:id', verifyToken, async (req, res) => {
     try {
-        const adminEmail = process.env.ADMIN_EMAIL || 'aditilakhera0@gmail.com';
-        if (req.user.role?.toLowerCase() !== 'admin' && req.user.email !== adminEmail) {
+        if (!isUserAdmin(req.user)) {
             return res.status(403).json({
                 success: false,
                 message: 'Admin access required'
@@ -419,6 +397,42 @@ router.patch('/admin/reject/:id', verifyToken, async (req, res) => {
             success: false,
             message: 'Failed to reject vendor'
         });
+    }
+});
+
+// GET /api/vendor/admin/all - Get All Vendors with filter (Admin Only)
+router.get('/admin/all', verifyToken, async (req, res) => {
+    try {
+        if (!isUserAdmin(req.user)) {
+            return res.status(403).json({ success: false, message: 'Admin access required' });
+        }
+
+        const { status } = req.query;
+        let query = { isVendor: true };
+        if (status && status !== 'all') {
+            query.vendorStatus = status;
+        }
+
+        const vendors = await User.find(query).select('name email companyName companyType vendorStatus vendorRegisteredAt vendorApprovedAt vendorRejectedAt rejectionReason avatar');
+        
+        // Also fetch apps for each vendor to show in "Registered" tab
+        const vendorsWithApps = await Promise.all(vendors.map(async (v) => {
+            const apps = await Agent.find({ owner: v._id }).select('agentName slug avatar');
+            return {
+                ...v.toObject(),
+                apps: apps
+            };
+        }));
+
+        res.json({
+            success: true,
+            vendors: vendorsWithApps,
+            count: vendorsWithApps.length
+        });
+
+    } catch (error) {
+        console.error('Fetch all vendors error:', error);
+        res.status(500).json({ success: false, message: 'Internal server error' });
     }
 });
 
