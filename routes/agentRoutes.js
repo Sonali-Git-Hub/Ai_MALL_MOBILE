@@ -81,7 +81,7 @@ route.post('/', verifyToken, async (req, res) => {
       url,
       pricing: pricingData,
       status: isAdmin ? 'Live' : 'Inactive',
-      reviewStatus: isAdmin ? 'Approved' : 'Draft',
+      reviewStatus: isAdmin ? 'Approved' : 'Pending Review', // Set to Pending Review by default for vendors
       owner: req.user._id || req.user.id
     };
 
@@ -105,6 +105,24 @@ route.post('/', verifyToken, async (req, res) => {
         }
       } catch (broadcastErr) {
         console.error("Failed to broadcast new agent notification:", broadcastErr);
+      }
+    } else if (!isAdmin) {
+      // Notify Admin about new vendor submission
+      try {
+        const admins = await userModel.find({ role: 'admin' });
+        const adminNotifications = admins.map(admin => ({
+          userId: admin._id,
+          title: 'Action Required: New Agent Submission',
+          message: `A new agent '${agentName}' has been submitted for review by vendor ${req.user.name || req.user.email}.`,
+          type: 'warning',
+          role: 'admin',
+          targetId: newAgent._id
+        }));
+        if (adminNotifications.length > 0) {
+          await notificationModel.insertMany(adminNotifications);
+        }
+      } catch (adminNotifErr) {
+        console.error("Failed to notify admins about new vendor agent:", adminNotifErr);
       }
     }
 

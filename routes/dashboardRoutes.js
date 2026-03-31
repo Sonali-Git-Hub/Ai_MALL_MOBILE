@@ -44,13 +44,13 @@ router.get('/admin/stats', async (req, res) => {
       totalVendors,
       pendingVendorApprovalsCount
     ] = await Promise.all([
-      User.countDocuments(),
-      Agent.find().sort({ updatedAt: -1 }),
-      Agent.countDocuments({ status: { $in: ['Live', 'active', 'Active'] } }),
-      Agent.countDocuments({ reviewStatus: 'Pending Review' }),
-      Report.countDocuments({ status: 'open' }),
-      Agent.find().sort({ createdAt: -1 }).limit(3),
-      Report.find().sort({ timestamp: -1 }).limit(3),
+      User.countDocuments().lean(),
+      Agent.find().sort({ updatedAt: -1 }).lean(),
+      Agent.countDocuments({ status: { $in: ['Live', 'active', 'Active'] } }).lean(),
+      Agent.countDocuments({ reviewStatus: 'Pending Review' }).lean(),
+      Report.countDocuments({ status: 'open' }).lean(),
+      Agent.find().sort({ createdAt: -1 }).limit(3).lean(),
+      Report.find().sort({ timestamp: -1 }).limit(3).lean(),
       Transaction.aggregate([
         { $match: { status: 'Success' } },
         {
@@ -67,8 +67,8 @@ router.get('/admin/stats', async (req, res) => {
         { $unwind: "$agents" },
         { $group: { _id: "$agents", count: { $sum: 1 } } }
       ]),
-      User.countDocuments({ isVendor: true }),
-      User.countDocuments({ isVendor: true, vendorStatus: 'pending' })
+      User.countDocuments({ isVendor: true }).lean(),
+      User.countDocuments({ isVendor: true, vendorStatus: 'pending' }).lean()
     ]);
 
     const usageMap = (usageCountsData || []).reduce((acc, item) => {
@@ -100,6 +100,8 @@ router.get('/admin/stats', async (req, res) => {
       activeAgents: activeAgentsCount,
       pendingApprovals: pendingApprovalsCount,
       pendingVendorApprovals: pendingVendorApprovalsCount,
+      pendingAgentsList: agents.filter(a => a.reviewStatus === 'Pending Review'),
+      pendingDeletionsList: agents.filter(a => a.deletionStatus === 'Pending'),
       totalRevenue: financials.grossSales,
       openComplaints: openComplaintsCount,
       recentActivity,
@@ -112,13 +114,16 @@ router.get('/admin/stats', async (req, res) => {
       },
       inventory: agents.map(a => ({
         id: a._id,
+        _id: a._id, // Add _id for consistency
         name: a.agentName,
+        agentName: a.agentName,
         description: a.description || '',
         url: a.url || '',
         category: a.category || '',
         pricing: a.pricing || 'Free',
         status: a.status || 'Inactive',
         reviewStatus: a.reviewStatus || 'Draft',
+        deletionStatus: a.deletionStatus || 'None',
         avatar: a.avatar || '/AGENTS_IMG/default.png',
         owner: a.owner,
         usageCount: usageMap[a._id.toString()] || 0
