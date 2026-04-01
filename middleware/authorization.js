@@ -2,17 +2,15 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
 export const verifyToken = async (req, res, next) => {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader) {
-        return res.status(401).json({ message: "No token provided" });
+    // Check for token in Auth Header OR Cookies
+    let token = req.cookies?.token;
+    
+    if (!token && req.headers.authorization) {
+        token = req.headers.authorization.split(" ")[1];
     }
 
-    const token = authHeader.split(" ")[1];
-
     if (!token) {
-        req.user = null;
-        return res.status(401).json({ message: "Invalid token format" });
+        return res.status(401).json({ message: "No token provided. Please log in." });
     }
 
     try {
@@ -37,14 +35,11 @@ export const verifyToken = async (req, res, next) => {
 };
 
 export const optionalVerifyToken = (req, res, next) => {
-    const authHeader = req.headers.authorization;
+    let token = req.cookies?.token;
 
-    if (!authHeader) {
-        req.user = null;
-        return next();
+    if (!token && req.headers.authorization) {
+        token = req.headers.authorization.split(" ")[1];
     }
-
-    const token = authHeader?.split(" ")[1];
 
     if (!token || token === 'undefined' || token === 'null') {
         req.user = null;

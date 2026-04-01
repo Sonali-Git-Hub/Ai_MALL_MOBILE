@@ -6,11 +6,19 @@ export default function generateTokenAndSetCookies(res, id, email, name) {
     const tokenEx = (process.env.TOKEN_EX || '7d').trim()
     console.log(`[JWT DEBUG] Signing token for ${email} with expiry ${tokenEx}`);
     const token = jwt.sign({ id, email, name }, sceret, { expiresIn: tokenEx })
+    // Calculate maxAge in MS (Fallback to 7d)
+    let maxAgeMS = 7 * 24 * 60 * 60 * 1000;
+    if (tokenEx.endsWith('d')) {
+      maxAgeMS = parseInt(tokenEx) * 24 * 60 * 60 * 1000;
+    } else if (tokenEx.endsWith('h')) {
+      maxAgeMS = parseInt(tokenEx) * 60 * 60 * 1000;
+    }
+
     res.cookie("token", token, {
       httpOnly: true,
-      secure: false, // Set to true in production
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      maxAge: maxAgeMS, 
     });
     return token
   } catch (err) {

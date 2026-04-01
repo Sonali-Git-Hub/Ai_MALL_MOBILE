@@ -7,6 +7,8 @@ import { sendVerificationEmail, sendResetPasswordEmail, sendResetPasswordOTPEmai
 import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import axios from "axios";
+import { verifyToken } from "../middleware/authorization.js";
+
 
 const router = express.Router();
 
@@ -331,5 +333,21 @@ router.post("/google", async (req, res) => {
   }
 });
 
+// ====================== VERIFY SESSION (/me) =======================
+// Important for Persistence: Frontend calls this on app load to check if user is still logged in
+router.get("/me", verifyToken, async (req, res) => {
+  try {
+    const user = await UserModel.findById(req.user.id).select("-password");
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    res.status(200).json(user);
+  } catch (err) {
+    console.error("Session Verification Error:", err);
+    res.status(500).json({ error: "Server error during session verification" });
+  }
+});
+
 export default router;
+
 
