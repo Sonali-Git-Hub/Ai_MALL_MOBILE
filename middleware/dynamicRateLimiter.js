@@ -1,58 +1,70 @@
 import Settings from "../models/Settings.js";
+import logger from "../utils/logger.js";
 
 const WINDOW_SIZE_IN_SECONDS = 60;
 const MAX_WINDOW_REQUEST_COUNT = 1000; // Fallback default
-const WINDOW_LOG_INTERVAL_IN_SECONDS = 10; // Log status every 10s
+const SYNC_INTERVAL_MS = 60000; // 1 minute
 
-// Simple in-memory store for rate limiting (per process)
-// In a clustered environment, you'd use Redis.
+// Local Cache
 let requestCount = 0;
 let lastReset = Date.now();
-let currentLimit = MAX_WINDOW_REQUEST_COUNT;
+let cachedLimit = MAX_WINDOW_REQUEST_COUNT;
+let isFirstSync = true;
 
-// Background sync to fetch limit from DB occasionally
-setInterval(async () => {
+// Background sync to fetch limit from DB without blocking requests
+const syncSettings = async () => {
     try {
         const settings = await Settings.findOne();
         if (settings && settings.globalRateLimit) {
-            currentLimit = settings.globalRateLimit;
+            const oldLimit = cachedLimit;
+            cachedLimit = settings.globalRateLimit;
+            
+            if (isFirstSync || oldLimit !== cachedLimit) {
+                logger.info(`[RateLimiter] Limit synchronized: ${cachedLimit} req/min`);
+                isFirstSync = false;
+            }
         }
     } catch (err) {
-        // Silent fail, keep last known limit
+        if (isFirstSync) {
+            logger.warn(`[RateLimiter] Database unreachable for initial sync, using default: ${cachedLimit}`);
+            isFirstSync = false;
+        }
     }
-}, 30000); // Check every 30 seconds
+};
 
-export const dynamicRateLimiter = async (req, res, next) => {
+// Start background sync immediately and then periodically
+syncSettings();
+setInterval(syncSettings, SYNC_INTERVAL_MS);
+
+export const dynamicRateLimiter = (req, res, next) => {
     const now = Date.now();
 
     // Reset window if needed
     if (now - lastReset > WINDOW_SIZE_IN_SECONDS * 1000) {
         requestCount = 0;
         lastReset = now;
-
-        // Refresh limit on window reset too, just in case
-        try {
-            const settings = await Settings.findOne();
-            if (settings) currentLimit = settings.globalRateLimit || currentLimit;
-        } catch (e) { }
+        // Optimization: Background sync already handles the limit update,
+        // no need to await it here and block traffic.
     }
 
-    if (requestCount >= currentLimit) {
+    if (requestCount >= cachedLimit) {
+        logger.warn(`[RateLimiter] Global limit reached: ${cachedLimit}. Blocking request from ${req.ip}`);
         return res.status(429).json({
             error: "Too Many Requests",
-            message: `Global rate limit exceeded. Please try again later. Limit: ${currentLimit} req/min`
+            message: `Global rate limit exceeded. Please try again later. Limit: ${cachedLimit} req/min`
         });
     }
 
     requestCount++;
 
     // Add headers so client knows
-    res.setHeader('X-RateLimit-Limit', currentLimit);
-    res.setHeader('X-RateLimit-Remaining', Math.max(0, currentLimit - requestCount));
+    res.setHeader('X-RateLimit-Limit', cachedLimit);
+    res.setHeader('X-RateLimit-Remaining', Math.max(0, cachedLimit - requestCount));
 
     next();
 };
 
 export const updateRateLimit = (newLimit) => {
-    currentLimit = newLimit;
+    cachedLimit = newLimit;
 };
+
