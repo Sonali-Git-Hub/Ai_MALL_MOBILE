@@ -44,8 +44,26 @@ app.use((req, res, next) => {
 });
 
 // Middleware
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5173",
+  "https://aimall-743928421487.asia-south1.run.app", // Explicit production URL
+  process.env.FRONTEND_URL
+].filter(Boolean);
+
+console.log("📡 Allowed CORS Origins:", allowedOrigins);
+
 app.use(cors({
-  origin: ["http://localhost:5173", "http://localhost:5174", "http://127.0.0.1:5173",process.env.FRONTEND_URL],
+  origin: (origin, callback) => {
+    // If no origin (e.g., server-to-server or mobile app) or origin is in list
+    if (!origin || allowedOrigins.some(ao => origin.startsWith(ao))) {
+      callback(null, true);
+    } else {
+      console.warn(`Blocked origin by CORS: ${origin}`);
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "X-Device-Fingerprint"]
