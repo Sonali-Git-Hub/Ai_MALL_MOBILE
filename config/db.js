@@ -15,7 +15,9 @@ try {
 const connectDB = async () => {
   try {
     logger.info('Attempting to connect to MongoDB...');
-    const uri = MONGO_URI || process.env.MONGODB_ATLAS_URI;
+    let uri = MONGO_URI || process.env.MONGODB_ATLAS_URI;
+    // Default Atlas connection defaults to 'test' if no name provided.
+    // Our data is currently in the 'test' database.
     const sanitizedUri = uri ? uri.replace(/:([^@]+)@/, ':****@') : 'UNDEFINED';
     logger.info(`Using URI: ${sanitizedUri}`);
 

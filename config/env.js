@@ -10,7 +10,7 @@ dotenv.config({ path: path.join(__dirname, '../.env') });
 
 console.log("DEBUG ENV: MONGODB_ATLAS_URI from process.env:", process.env.MONGODB_ATLAS_URI);
 
-export const PORT = process.env.PORT || 5000;
+export const PORT = process.env.PORT || 8080;
 export const MONGO_URI = process.env.MONGODB_ATLAS_URI;
 export const JWT_SECRET = process.env.JWT_SECRET;
 export const NODE_ENV = process.env.NODE_ENV || 'development';

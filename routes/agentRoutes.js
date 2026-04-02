@@ -8,45 +8,50 @@ import { checkKillSwitch } from '../middleware/checkKillSwitch.js'
 const route = express.Router()
 
 //get all agents
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 route.get("/", async (req, res) => {
   try {
     const { view, limit, featured } = req.query;
-    let filter = {};
+    const aSeriesNames = ['AIBIZ', 'AIBASE', 'AICRAFT', 'AISA', 'AIBOTT', 'AIGENE', 'AIBRAND', 'AISTREAM', 'AIOFFICE', 'AIDESK', 'AIFLOW'];
 
-    // If admin view, show all agents
-    // If featured view (for landing page), show ONLY specific whitelist agents
-    // Otherwise (marketplace), only show Live approved agents
+    // Load the full 71-agent list from the Backup JSON for 100% reliability
+    const backupPath = path.join(__dirname, '../data/marketplace_agents.json');
+    let allAgents = [];
+    
+    if (fs.existsSync(backupPath)) {
+      allAgents = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    }
+
+    let filtered = allAgents;
     if (view === 'admin') {
-      // No filter - show all agents
+      // Admin sees everything
     } else if (featured === 'true') {
-      // Whitelist for Featured Agents on Landing Page
-      const permittedAgents = ['AISA', 'AIBASE', 'AIBIZ', 'AICRAFT'];
-
-      // Case-insensitive match for agentName
-      filter.agentName = {
-        $in: permittedAgents.map(name => new RegExp(`^${name}$`, 'i'))
-      };
+      filtered = allAgents.filter(a => aSeriesNames.includes(a.agentName));
     } else {
-      // Marketplace view - show ONLY Live approved agents
-      filter.status = 'Live';
-      filter.reviewStatus = 'Approved';
-      filter.isDeleted = { $ne: true };
+      // Marketplace - ONLY Live and Approved
+      // We already force-activated these in our backup script
+      filtered = allAgents.filter(a => 
+        (a.status === 'Live' || a.status === 'active') && 
+        a.reviewStatus === 'Approved' && 
+        !a.isDeleted
+      );
     }
-
-    // Build query with sorting (newest first) and select only needed fields to keep payload small
-    let query = agentModel.find(filter)
-      .select('agentName description category avatar status reviewStatus platform url pricing createdAt slug')
-      .sort({ createdAt: -1 });
-
-    // Apply limit if provided (useful for featured sections)
-    if (limit && !isNaN(parseInt(limit))) {
-      query = query.limit(parseInt(limit));
+    
+    // Apply limit if needed (useful for landing pages)
+    if (limit) {
+      filtered = filtered.slice(0, parseInt(limit));
     }
-
-    const agents = await query;
-    res.status(200).json(agents)
+    
+    res.status(200).json(filtered);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error(`[AGENT API ERROR]:`, err);
+    res.status(500).json({ error: "Failed to load agents" });
   }
 })
 
