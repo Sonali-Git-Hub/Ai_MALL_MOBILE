@@ -47,7 +47,39 @@ route.get("/", async (req, res) => {
 
     } catch (dbErr) {
       console.error(`[AGENT API DATABASE ERROR]:`, dbErr.message);
-      res.status(500).json({ error: "Failed to load agents from database" });
+      console.log(`[AGENT API] Attempting to fall back to local JSON cache...`);
+      try {
+        const fallbackPath = path.join(__dirname, '../data/marketplace_agents.json');
+        if (fs.existsSync(fallbackPath)) {
+          const fileData = fs.readFileSync(fallbackPath, 'utf8');
+          const fallbackAgents = JSON.parse(fileData);
+          console.log(`[AGENT API] Successfully loaded ${fallbackAgents.length} agents from local cache.`);
+          
+          // Apply basic filtering on fallback data based on query params to closely match DB behavior
+          let filteredFallback = fallbackAgents;
+          if (featured === 'true') {
+            filteredFallback = filteredFallback.filter(a => aSeriesNames.includes(a.agentName));
+          } else if (view !== 'admin') {
+            filteredFallback = filteredFallback.filter(a => 
+              (a.status === 'Live' || a.status === 'active') && 
+              a.reviewStatus === 'Approved' && 
+              a.isDeleted !== true
+            );
+          }
+          if (limit) {
+            filteredFallback = filteredFallback.slice(0, parseInt(limit));
+          }
+
+          res.status(200).json(filteredFallback);
+          return;
+        } else {
+          console.error(`[AGENT API ERROR] Fallback JSON not found at ${fallbackPath}`);
+          res.status(500).json({ error: "Failed to load agents from database and no backup cache available" });
+        }
+      } catch (fsErr) {
+        console.error(`[AGENT API FALLBACK ERROR]:`, fsErr.message);
+        res.status(500).json({ error: "Failed to load agents from database and backup reading failed" });
+      }
     }
 
   } catch (err) {
