@@ -20,35 +20,36 @@ route.get("/", async (req, res) => {
     const { view, limit, featured } = req.query;
     const aSeriesNames = ['AIBIZ', 'AIBASE', 'AICRAFT', 'AISA', 'AIBOTT', 'AIGENE', 'AIBRAND', 'AISTREAM', 'AIOFFICE', 'AIDESK', 'AIFLOW'];
 
-    // Load the full 71-agent list from the Backup JSON for 100% reliability
-    const backupPath = path.join(__dirname, '../data/marketplace_agents.json');
-    let allAgents = [];
-    
-    if (fs.existsSync(backupPath)) {
-      allAgents = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    }
+    let filterQuery = {};
 
-    let filtered = allAgents;
     if (view === 'admin') {
       // Admin sees everything
     } else if (featured === 'true') {
-      filtered = allAgents.filter(a => aSeriesNames.includes(a.agentName));
+      filterQuery = { agentName: { $in: aSeriesNames } };
     } else {
-      // Marketplace - ONLY Live and Approved
-      // We already force-activated these in our backup script
-      filtered = allAgents.filter(a => 
-        (a.status === 'Live' || a.status === 'active') && 
-        a.reviewStatus === 'Approved' && 
-        !a.isDeleted
-      );
+      // Marketplace - ONLY Live and Approved and not deleted
+      filterQuery = {
+        $or: [{ status: 'Live' }, { status: 'active' }],
+        reviewStatus: 'Approved',
+        isDeleted: { $ne: true }
+      };
     }
-    
-    // Apply limit if needed (useful for landing pages)
-    if (limit) {
-      filtered = filtered.slice(0, parseInt(limit));
+
+    try {
+      // Query MongoDB directly
+      let agentsQuery = agentModel.find(filterQuery);
+      if (limit) agentsQuery = agentsQuery.limit(parseInt(limit));
+      
+      const agents = await agentsQuery.exec();
+      console.log(`[AGENT API]: Successfully loaded ${agents.length} agents from MongoDB.`);
+      res.status(200).json(agents);
+      return; // Exit after successful response
+
+    } catch (dbErr) {
+      console.error(`[AGENT API DATABASE ERROR]:`, dbErr.message);
+      res.status(500).json({ error: "Failed to load agents from database" });
     }
-    
-    res.status(200).json(filtered);
+
   } catch (err) {
     console.error(`[AGENT API ERROR]:`, err);
     res.status(500).json({ error: "Failed to load agents" });

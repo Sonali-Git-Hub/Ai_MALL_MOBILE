@@ -5,12 +5,7 @@ import logger from '../utils/logger.js';
 
 // Force IPv4 first (optional but often helpful)
 // DNS settings removed for Cloud Run compatibility
-try {
-  dns.setServers(['8.8.8.8']);
-  dns.setDefaultResultOrder('ipv4first');
-} catch (e) {
-  // Ignore if not supported in older node versions
-}
+// Let system handle DNS routing natively
 
 const connectDB = async () => {
   try {
