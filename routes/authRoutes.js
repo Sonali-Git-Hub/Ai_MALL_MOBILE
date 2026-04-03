@@ -280,10 +280,11 @@ router.post("/google", async (req, res) => {
 
     if (token) {
       // Handle ID Token
-      const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+      const googleClientId = process.env.GOOGLE_CLIENT_ID || "743928421487-11ekdipsot3ai7elrfq6j90t2qiiu37f.apps.googleusercontent.com";
+      const client = new OAuth2Client(googleClientId);
       const ticket = await client.verifyIdToken({
         idToken: token,
-        audience: process.env.GOOGLE_CLIENT_ID,
+        audience: googleClientId,
       });
       const payload = ticket.getPayload();
       email = payload.email;
