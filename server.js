@@ -47,8 +47,10 @@ app.use((req, res, next) => {
 const allowedOrigins = [
   "http://localhost:5173",
   "https://aimall-743928421487.asia-south1.run.app",
-  `https://${process.env.FRONTEND_URL}`,
-  `https://www.${process.env.FRONTEND_URL}`,
+  "https://aimall24.com",
+  "https://www.aimall24.com",
+  process.env.FRONTEND_URL ? `https://${process.env.FRONTEND_URL}` : null,
+  process.env.FRONTEND_URL ? `https://www.${process.env.FRONTEND_URL}` : null,
 ].filter(Boolean);
 
 console.log("📡 Allowed CORS Origins:", allowedOrigins);
