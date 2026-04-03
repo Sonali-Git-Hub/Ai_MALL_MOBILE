@@ -1,4 +1,4 @@
-import express from 'express'
+  import express from 'express'
 import agentModel from '../models/Agents.js'
 import userModel from "../models/User.js"
 import notificationModel from "../models/Notification.js"
@@ -36,18 +36,45 @@ route.get("/", async (req, res) => {
     }
 
     try {
-      // Query MongoDB directly
+      // 1. TRY MONGODB FIRST
       let agentsQuery = agentModel.find(filterQuery);
       if (limit) agentsQuery = agentsQuery.limit(parseInt(limit));
       
-      const agents = await agentsQuery.exec();
+      // We will allow 8 seconds max for the DB query to succeed, else we fallback to keep site live.
+      const dbPromise = agentsQuery.exec();
+      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('DB_TIMEOUT')), 8000));
+      
+      const agents = await Promise.race([dbPromise, timeoutPromise]);
       console.log(`[AGENT API]: Successfully loaded ${agents.length} agents from MongoDB.`);
       res.status(200).json(agents);
-      return; // Exit after successful response
 
     } catch (dbErr) {
-      console.error(`[AGENT API DATABASE ERROR]:`, dbErr.message);
-      res.status(500).json({ error: "Failed to load agents from database" });
+      console.warn(`[AGENT API WARNING]: MongoDB connection failed or timed out (${dbErr.message}). Falling back to local JSON cache to keep site operational.`);
+      
+      // 2. FALLBACK TO JSON CACHE (Bundled with the project)
+      const backupPath = path.join(__dirname, '../data/marketplace_agents.json');
+      if (fs.existsSync(backupPath)) {
+        let fallbackAgents = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+        let finalAgents = [];
+        
+        if (view === 'admin') {
+          finalAgents = fallbackAgents;
+        } else if (featured === 'true') {
+          finalAgents = fallbackAgents.filter(a => aSeriesNames.includes(a.agentName));
+        } else {
+          finalAgents = fallbackAgents.filter(a => 
+            (a.status === 'Live' || a.status === 'active') && 
+            a.reviewStatus === 'Approved' && 
+            !a.isDeleted
+          );
+        }
+        
+        if (limit) finalAgents = finalAgents.slice(0, parseInt(limit));
+        res.status(200).json(finalAgents);
+      } else {
+        console.error("[AGENT API FATAL]: Database fails and no fallback JSON available.");
+        res.status(500).json({ error: "Service unavailable" });
+      }
     }
 
   } catch (err) {
