@@ -20,43 +20,62 @@ route.get("/", async (req, res) => {
     const { view, limit, featured } = req.query;
     const aSeriesNames = ['AIBIZ', 'AIBASE', 'AICRAFT', 'AISA', 'AIBOTT', 'AIGENE', 'AIBRAND', 'AISTREAM', 'AIOFFICE', 'AIDESK', 'AIFLOW'];
 
-    console.log(`[AGENT API] Fetching from local JSON cache DIRECTLY bypass...`);
+    // --- PRIMARY: Query MongoDB ---
+    try {
+      let query = { isDeleted: { $ne: true } };
+
+      if (featured === 'true') {
+        query.agentName = { $in: aSeriesNames };
+      } else if (view !== 'admin') {
+        query.status = { $in: ['Live', 'active'] };
+        query.reviewStatus = 'Approved';
+      }
+
+      let dbAgents = await agentModel.find(query).lean();
+
+      if (limit) {
+        dbAgents = dbAgents.slice(0, parseInt(limit));
+      }
+
+      console.log(`[AGENT API] Loaded ${dbAgents.length} agents from MongoDB.`);
+      return res.status(200).json(dbAgents);
+    } catch (dbErr) {
+      console.warn(`[AGENT API] MongoDB query failed, trying JSON fallback:`, dbErr.message);
+    }
+
+    // --- FALLBACK: agents_backup.json ---
     const fallbackPath = path.join(__dirname, '../agents_backup.json');
-    
     if (fs.existsSync(fallbackPath)) {
       const fileData = fs.readFileSync(fallbackPath, 'utf8');
       let fallbackAgents = JSON.parse(fileData);
-      
-      // If the backup file encapsulates the array inside an "agents" property
+
       if (!Array.isArray(fallbackAgents) && fallbackAgents.agents) {
-          fallbackAgents = fallbackAgents.agents;
+        fallbackAgents = fallbackAgents.agents;
       }
 
-      console.log(`[AGENT API] Successfully loaded ${fallbackAgents.length} agents from agents_backup.json.`);
-      
       let filteredFallback = fallbackAgents || [];
-      
-      // Filter the agents
+
       if (featured === 'true') {
         filteredFallback = filteredFallback.filter(a => aSeriesNames.includes(a.agentName));
       } else if (view !== 'admin') {
-        filteredFallback = filteredFallback.filter(a => 
-          (a.status === 'Live' || a.status === 'active') && 
-          a.reviewStatus === 'Approved' && 
+        filteredFallback = filteredFallback.filter(a =>
+          (a.status === 'Live' || a.status === 'active') &&
+          a.reviewStatus === 'Approved' &&
           a.isDeleted !== true
         );
       }
-      
+
       if (limit) {
         filteredFallback = filteredFallback.slice(0, parseInt(limit));
       }
 
-      res.status(200).json(filteredFallback);
-      return;
-    } else {
-      console.error(`[AGENT API ERROR] JSON not found at ${fallbackPath}`);
-      res.status(500).json({ error: "No backup cache available" });
+      console.log(`[AGENT API] Loaded ${filteredFallback.length} agents from agents_backup.json fallback.`);
+      return res.status(200).json(filteredFallback);
     }
+
+    // Nothing available
+    console.error(`[AGENT API] No data source available (no DB result, no backup file).`);
+    return res.status(200).json([]); // Return empty array so frontend doesn't crash
 
   } catch (err) {
     console.error(`[AGENT API ERROR]:`, err);

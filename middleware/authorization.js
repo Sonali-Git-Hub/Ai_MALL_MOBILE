@@ -14,7 +14,8 @@ export const verifyToken = async (req, res, next) => {
     }
 
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const secret = process.env.JWT_SECRET || 'fallback_secret';
+        const decoded = jwt.verify(token, secret);
 
         // Fetch fresh user data from DB to ensure role is up-to-date
         const user = await User.findById(decoded.id || decoded.userId || decoded._id).select('-password');
@@ -47,7 +48,8 @@ export const optionalVerifyToken = (req, res, next) => {
     }
 
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const secret = process.env.JWT_SECRET || 'fallback_secret';
+        const decoded = jwt.verify(token, secret);
         req.user = decoded;
     } catch (error) {
         req.user = null;
