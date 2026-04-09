@@ -1,12 +1,9 @@
 import AIBIZHistory from "../models/AIBIZHistory.js";
-import { vertexAI } from "../config/vertex.js";
+import { genAIInstance } from "../config/vertex.js";
 import mongoose from "mongoose";
 
-// Using gemini-1.5-flash as it is the standard model configured in this project
-// equivalent to gemini-2.5-flash from the original AIBIZ code if it was a typo or alias
-const bizModel = vertexAI.getGenerativeModel({
-    model: "gemini-2.5-flash",
-});
+// Model name used for AIBIZ
+const BIZ_MODEL_NAME = "gemini-2.5-flash";
 
 /* ------------------ Generate + Save ------------------ */
 export const generateDocument = async (req, res) => {
@@ -87,6 +84,10 @@ Extra Notes: ${extraNotes}
 Follow this structure:
 ${sections}
 `;
+
+        const bizModel = genAIInstance.getGenerativeModel({
+            model: BIZ_MODEL_NAME,
+        });
 
         const result = await bizModel.generateContent({
             contents: [{ role: "user", parts: [{ text: prompt }] }],

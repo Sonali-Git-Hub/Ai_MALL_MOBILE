@@ -308,7 +308,7 @@ router.post("/google", async (req, res) => {
         email,
         avatar: picture,
         isVerified: true,
-        password: "",
+        password: Buffer.from(crypto.randomBytes(16)).toString('hex'), // Random password for Google signup
       });
     }
 
