@@ -49,6 +49,7 @@ const allowedOrigins = [
   "https://aimall-743928421487.asia-south1.run.app",
   "https://aimall24.com",
   "https://www.aimall24.com",
+  "http://localhost:8081"
   process.env.FRONTEND_URL ? `https://${process.env.FRONTEND_URL}` : null,
   process.env.FRONTEND_URL ? `https://www.${process.env.FRONTEND_URL}` : null,
 ].filter(Boolean);
