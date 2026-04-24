@@ -31,7 +31,7 @@ route.get("/", async (req, res) => {
         query.reviewStatus = 'Approved';
       }
 
-      let dbAgents = await agentModel.find(query).lean();
+      let dbAgents = await agentModel.find(query).sort({ createdAt: -1 }).lean();
 
       if (limit) {
         dbAgents = dbAgents.slice(0, parseInt(limit));
