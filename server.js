@@ -31,6 +31,7 @@ import feedbackRoutes from "./routes/feedbackRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
 import reminderRoutes from "./routes/reminderRoutes.js";
 import personalTaskRoutes from "./routes/personalTaskRoutes.js";
+import ssoRoutes from "./routes/ssoRoutes.js";
 
 const app = express();
 
@@ -46,9 +47,12 @@ app.use((req, res, next) => {
 // Middleware
 const allowedOrigins = [
   "http://localhost:5173",
+  "http://localhost:5174", // AISA dev port
   "https://aimall-743928421487.asia-south1.run.app",
   "https://aimall24.com",
   "https://www.aimall24.com",
+  "https://aisa24.com",    // AISA prod — for SSO handoffs
+  "https://www.aisa24.com",
   "http://localhost:8081",
   process.env.FRONTEND_URL ? `https://${process.env.FRONTEND_URL}` : null,
   process.env.FRONTEND_URL ? `https://www.${process.env.FRONTEND_URL}` : null,
@@ -117,6 +121,7 @@ app.use('/api/feedback', feedbackRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/reminders', reminderRoutes);
 app.use('/api/personal-assistant', personalTaskRoutes);
+app.use('/api/auth/sso', ssoRoutes); // SSO generate + handoff endpoints
 
 // Global Error Handler
 app.use((err, req, res, next) => {
