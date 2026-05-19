@@ -8,12 +8,14 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js",
     "dev": "npx nodemon server.js",
+    "migrate:agent-avatars": "node scripts/migrateAgentAvatarsToGcs.js",
     "postinstall": "node fix_pdf_parse.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@google-cloud/storage": "^7.19.0",
     "@google-cloud/text-to-speech": "^6.4.0",
     "@google-cloud/vertexai": "^1.10.0",
     "@google/generative-ai": "^0.24.1",
@@ -47,6 +49,7 @@
     "pdf-parse": "1.1.1",
     "razorpay": "^2.9.6",
     "resend": "^6.6.0",
+    "sharp": "^0.34.5",
     "tesseract.js": "^7.0.0",
     "uuid": "^13.0.0",
     "xlsx": "^0.18.5"

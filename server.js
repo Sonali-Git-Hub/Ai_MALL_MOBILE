@@ -1,3 +1,6 @@
+import dns from "dns";
+dns.setServers(["8.8.8.8", "8.8.4.4"]); // Force Google DNS to fix IPv6 SRV ECONNREFUSED issues
+
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -125,8 +128,17 @@ app.use('/api/auth/sso', ssoRoutes); // SSO generate + handoff endpoints
 
 // Global Error Handler
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ error: 'Something went wrong!', details: err.message });
+  const statusCode = err.statusCode || (err.name === 'MulterError' ? 400 : 500);
+  const message = err.name === 'MulterError' && err.code === 'LIMIT_FILE_SIZE'
+    ? 'Avatar file must be 2MB or smaller'
+    : err.message || 'Something went wrong!';
+
+  console.error(err.stack || err);
+  res.status(statusCode).json({
+    success: false,
+    error: message,
+    ...(err.details ? { details: err.details } : {})
+  });
 });
 
 // Start Server Function

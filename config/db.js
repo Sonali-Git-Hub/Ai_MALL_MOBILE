@@ -3,9 +3,13 @@ import dns from 'dns';
 import { MONGO_URI } from './env.js';
 import logger from '../utils/logger.js';
 
-// Force IPv4 first (optional but often helpful)
-// DNS settings removed for Cloud Run compatibility
-// Let system handle DNS routing natively
+// Force Google DNS to fix SRV record resolution on networks with IPv6 DNS issues
+// (e.g., Reliance ISP returns ECONNREFUSED for _mongodb._tcp SRV queries)
+dns.setServers(['8.8.8.8', '8.8.4.4']);
+
+// Fail queries immediately when DB is not connected (don't buffer/hang)
+// This allows routes to fall back to JSON backup instantly
+mongoose.set('bufferCommands', false);
 
 const connectDB = async () => {
   try {
@@ -21,9 +25,13 @@ const connectDB = async () => {
     }
 
     const conn = await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 30000,
-      socketTimeoutMS: 45000,
-      family: 4, // Force IPv4
+      serverSelectionTimeoutMS: 10000, // How long to find a server
+      socketTimeoutMS: 10000,          // How long to wait for socket response
+      connectTimeoutMS: 10000,         // How long for initial TCP connect
+      heartbeatFrequencyMS: 5000,      // Ping MongoDB every 5s to detect dead connections early
+      minHeartbeatFrequencyMS: 1000,   // Minimum time between heartbeats
+      maxIdleTimeMS: 30000,            // Close idle connections after 30s before NAT kills them
+      family: 4,                       // Force IPv4 to avoid IPv6 DNS issues
       retryWrites: true,
       w: 'majority',
     });

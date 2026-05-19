@@ -1,98 +1,379 @@
-  import express from 'express'
+import express from 'express'
+import mongoose from 'mongoose'
 import agentModel from '../models/Agents.js'
 import userModel from "../models/User.js"
 import notificationModel from "../models/Notification.js"
 import transactionModel from "../models/Transaction.js"
 import { verifyToken } from '../middleware/authorization.js'
 import { checkKillSwitch } from '../middleware/checkKillSwitch.js'
+import { avatarUpload } from '../middleware/avatarUpload.js'
+import { createAgentWithAvatar } from '../controllers/agentController.js'
+import { DEFAULT_AGENT_AVATAR_URL, getAvatarForResponse, normalizeStoredAvatar } from '../services/avatarService.js'
 const route = express.Router()
 
-//get all agents
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+const MARKETPLACE_STATUS_REGEX = /^\s*(live|active|published)\s*$/i;
+const MARKETPLACE_REVIEW_REGEX = /^\s*approved\s*$/i;
+const INLINE_AVATAR_URL_MAX_LENGTH = 2048;
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const parseLimit = (limit) => {
+  const parsed = Number.parseInt(limit, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 100) : null;
+};
+
+const withTimeout = (promise, timeoutMs, message) => {
+  let timeout;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timeout));
+};
+
+const waitForMongoConnection = async (timeoutMs = 5000) => {
+  if (mongoose.connection.readyState === 1) return;
+
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('MongoDB connection timed out'));
+    }, timeoutMs);
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      mongoose.connection.off('connected', handleConnected);
+      mongoose.connection.off('error', handleError);
+    };
+
+    const handleConnected = () => {
+      cleanup();
+      resolve();
+    };
+
+    const handleError = (error) => {
+      cleanup();
+      reject(error);
+    };
+
+    mongoose.connection.once('connected', handleConnected);
+    mongoose.connection.once('error', handleError);
+
+    if (mongoose.connection.readyState === 1) {
+      handleConnected();
+    }
+  });
+};
+
+const buildAgentFilter = ({ view, featured } = {}) => {
+  const filter = { isDeleted: { $ne: true } };
+
+  if (view === 'admin') {
+    return filter;
+  }
+
+  filter.visibility = { $ne: 'private' };
+  filter.$and = [
+    {
+      $or: [
+        { status: { $exists: false } },
+        { status: null },
+        { status: '' },
+        { status: MARKETPLACE_STATUS_REGEX }
+      ]
+    },
+    {
+      $or: [
+        { reviewStatus: { $exists: false } },
+        { reviewStatus: null },
+        { reviewStatus: '' },
+        { reviewStatus: MARKETPLACE_REVIEW_REGEX }
+      ]
+    }
+  ];
+
+  if (featured === 'true') {
+    filter.featured = true;
+  }
+
+  return filter;
+};
+
+const normalizeStatus = (status) => {
+  const value = String(status || '').trim();
+  if (!value || /^live$/i.test(value) || /^published$/i.test(value)) return 'Live';
+  if (/^active$/i.test(value)) return 'active';
+  return value;
+};
+
+const normalizeReviewStatus = (reviewStatus) => {
+  const value = String(reviewStatus || '').trim();
+  if (!value || MARKETPLACE_REVIEW_REGEX.test(value)) return 'Approved';
+  return value;
+};
+
+const getAdminEmails = () => [
+  process.env.ADMIN_EMAIL,
+  ...(process.env.ADMIN_EMAILS || '').split(','),
+  'admin@uwo24.com',
+  'aditilakhera0@gmail.com'
+]
+  .map((email) => email?.trim().toLowerCase())
+  .filter(Boolean);
+
+const isAdminUser = (user = {}) => {
+  const role = user.role?.toLowerCase?.();
+  const email = user.email?.toLowerCase?.();
+  return role === 'admin' || getAdminEmails().includes(email);
+};
+
+const buildAvatarDocument = (avatar) => normalizeStoredAvatar(avatar);
+
+const sanitizeUserForResponse = (user) => {
+  const safeUser = user?.toObject ? user.toObject() : { ...(user || {}) };
+  delete safeUser.password;
+  delete safeUser.verificationCode;
+  delete safeUser.resetPasswordOTP;
+  delete safeUser.resetPasswordOTPExpires;
+  delete safeUser.resetPasswordToken;
+  delete safeUser.resetPasswordExpires;
+  return safeUser;
+};
+
+const normalizeAgent = async (agent) => {
+  const avatarMeta = await getAvatarForResponse(agent.avatar);
+
+  return {
+    ...agent,
+    id: agent._id?.toString?.() || agent.id,
+    agentName: agent.agentName || agent.name || 'Untitled Agent',
+    description: agent.description || '',
+    category: agent.category || 'general',
+    avatar: avatarMeta.url,
+    avatarMeta,
+    status: normalizeStatus(agent.status),
+    reviewStatus: normalizeReviewStatus(agent.reviewStatus),
+    visibility: agent.visibility || 'public',
+    rating: Number.isFinite(Number(agent.rating)) ? Number(agent.rating) : 0,
+    usageCount: Number.isFinite(Number(agent.usageCount)) ? Number(agent.usageCount) : 0
+  };
+};
+
+const normalizeAgents = async (agents) => Promise.all(agents.map(normalizeAgent));
+
+const agentListProjection = {
+  agentName: { $ifNull: ['$agentName', '$name'] },
+  slug: 1,
+  description: { $ifNull: ['$description', ''] },
+  category: { $ifNull: ['$category', 'general'] },
+  platform: { $ifNull: ['$platform', 'AI-MALL'] },
+  avatar: {
+    $let: {
+      vars: {
+        avatarType: { $type: '$avatar' }
+      },
+      in: {
+        $switch: {
+          branches: [
+            {
+              case: { $eq: ['$$avatarType', 'object'] },
+              then: {
+                url: {
+                  $cond: [
+                    {
+                      $or: [
+                        {
+                          $regexMatch: {
+                            input: { $ifNull: ['$avatar.url', ''] },
+                            regex: '^data:',
+                            options: 'i'
+                          }
+                        },
+                        {
+                          $gt: [
+                            { $strLenCP: { $ifNull: ['$avatar.url', ''] } },
+                            INLINE_AVATAR_URL_MAX_LENGTH
+                          ]
+                        }
+                      ]
+                    },
+                    DEFAULT_AGENT_AVATAR_URL,
+                    { $ifNull: ['$avatar.url', DEFAULT_AGENT_AVATAR_URL] }
+                  ]
+                },
+                storagePath: { $ifNull: ['$avatar.storagePath', ''] },
+                uploadedAt: { $ifNull: ['$avatar.uploadedAt', null] }
+              }
+            },
+            {
+              case: {
+                $and: [
+                  { $eq: ['$$avatarType', 'string'] },
+                  {
+                    $or: [
+                      {
+                        $regexMatch: {
+                          input: '$avatar',
+                          regex: '^data:',
+                          options: 'i'
+                        }
+                      },
+                      {
+                        $gt: [
+                          { $strLenCP: '$avatar' },
+                          INLINE_AVATAR_URL_MAX_LENGTH
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              then: {
+                url: DEFAULT_AGENT_AVATAR_URL,
+                storagePath: '',
+                uploadedAt: null
+              }
+            },
+            {
+              case: { $eq: ['$$avatarType', 'string'] },
+              then: {
+                url: { $ifNull: ['$avatar', DEFAULT_AGENT_AVATAR_URL] },
+                storagePath: '',
+                uploadedAt: null
+              }
+            }
+          ],
+          default: {
+            url: DEFAULT_AGENT_AVATAR_URL,
+            storagePath: '',
+            uploadedAt: null
+          }
+        }
+      }
+    }
+  },
+  url: { $ifNull: ['$url', ''] },
+  access: {
+    redirectType: { $ifNull: ['$access.redirectType', ''] },
+    redirectUrl: { $ifNull: ['$access.redirectUrl', ''] },
+    tokenPayload: { $ifNull: ['$access.tokenPayload', []] }
+  },
+  status: 1,
+  visibility: 1,
+  rating: 1,
+  usageCount: 1,
+  reviewStatus: 1,
+  deletionStatus: 1,
+  owner: 1,
+  vendor: 1,
+  pricing: 1,
+  createdAt: 1,
+  updatedAt: 1
+};
+
+const fetchAgentsFromDb = async (queryParams = {}) => {
+  try {
+    await waitForMongoConnection();
+  } catch (connectionError) {
+    const error = new Error('MongoDB is not connected');
+    error.cause = connectionError;
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const filter = buildAgentFilter(queryParams);
+  const limit = parseLimit(queryParams.limit);
+  const pipeline = [
+    { $match: filter },
+    { $sort: { createdAt: -1, _id: -1 } },
+    ...(limit ? [{ $limit: limit }] : []),
+    { $project: agentListProjection }
+  ];
+
+  const agents = await withTimeout(
+    agentModel.aggregate(pipeline).allowDiskUse(false).option({ maxTimeMS: 5000 }).exec(),
+    8000,
+    'MongoDB agent query timed out'
+  );
+  return normalizeAgents(agents);
+};
+
+const fetchMarketplaceAgentsFromDb = async (queryParams = {}) => {
+  try {
+    await waitForMongoConnection();
+  } catch (connectionError) {
+    const error = new Error('MongoDB is not connected');
+    error.cause = connectionError;
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const filter = buildAgentFilter({ ...queryParams, view: 'marketplace' });
+  const limit = parseLimit(queryParams.limit) || 100;
+  const pipeline = [
+    { $match: filter },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $limit: limit },
+    { $project: agentListProjection }
+  ];
+
+  const agents = await withTimeout(
+    agentModel.aggregate(pipeline).allowDiskUse(false).option({ maxTimeMS: 5000 }).exec(),
+    8000,
+    'MongoDB marketplace query timed out'
+  );
+
+  return normalizeAgents(agents);
+};
+
+//get all agents from MongoDB only
+route.get("/marketplace", async (req, res) => {
+  try {
+    const agents = await fetchMarketplaceAgentsFromDb(req.query);
+    console.log(`[AGENT API] Loaded ${agents.length} marketplace agents from MongoDB.`);
+    res.status(200).json({ agents, source: 'mongodb', count: agents.length });
+  } catch (err) {
+    console.error(`[AGENT API] MongoDB marketplace fetch failed:`, err.message);
+    res.status(err.statusCode || 500).json({
+      error: "Failed to load marketplace agents from MongoDB",
+      details: err.message
+    });
+  }
+});
+
+route.post('/create', verifyToken, avatarUpload.single('avatar'), createAgentWithAvatar);
 
 route.get("/", async (req, res) => {
   try {
     const { view, limit, featured } = req.query;
-    const aSeriesNames = ['AIBIZ', 'AIBASE', 'AICRAFT', 'AISA', 'AIBOTT', 'AIGENE', 'AIBRAND', 'AISTREAM', 'AIOFFICE', 'AIDESK', 'AIFLOW'];
-
-    // --- PRIMARY: Query MongoDB ---
-    try {
-      let query = { isDeleted: { $ne: true } };
-
-      if (featured === 'true') {
-        query.agentName = { $in: aSeriesNames };
-      } else if (view !== 'admin') {
-        query.status = { $in: ['Live', 'active'] };
-        query.reviewStatus = 'Approved';
-      }
-
-      let dbAgents = await agentModel.find(query).sort({ createdAt: -1 }).lean();
-
-      if (limit) {
-        dbAgents = dbAgents.slice(0, parseInt(limit));
-      }
-
-      console.log(`[AGENT API] Loaded ${dbAgents.length} agents from MongoDB.`);
-      return res.status(200).json(dbAgents);
-    } catch (dbErr) {
-      console.warn(`[AGENT API] MongoDB query failed, trying JSON fallback:`, dbErr.message);
-    }
-
-    // --- FALLBACK: agents_backup.json ---
-    const fallbackPath = path.join(__dirname, '../agents_backup.json');
-    if (fs.existsSync(fallbackPath)) {
-      const fileData = fs.readFileSync(fallbackPath, 'utf8');
-      let fallbackAgents = JSON.parse(fileData);
-
-      if (!Array.isArray(fallbackAgents) && fallbackAgents.agents) {
-        fallbackAgents = fallbackAgents.agents;
-      }
-
-      let filteredFallback = fallbackAgents || [];
-
-      if (featured === 'true') {
-        filteredFallback = filteredFallback.filter(a => aSeriesNames.includes(a.agentName));
-      } else if (view !== 'admin') {
-        filteredFallback = filteredFallback.filter(a =>
-          (a.status === 'Live' || a.status === 'active') &&
-          a.reviewStatus === 'Approved' &&
-          a.isDeleted !== true
-        );
-      }
-
-      if (limit) {
-        filteredFallback = filteredFallback.slice(0, parseInt(limit));
-      }
-
-      console.log(`[AGENT API] Loaded ${filteredFallback.length} agents from agents_backup.json fallback.`);
-      return res.status(200).json(filteredFallback);
-    }
-
-    // Nothing available
-    console.error(`[AGENT API] No data source available (no DB result, no backup file).`);
-    return res.status(200).json([]); // Return empty array so frontend doesn't crash
+    const agents = await fetchAgentsFromDb({ view, limit, featured });
+    console.log(`[AGENT API] Loaded ${agents.length} agents from MongoDB.`);
+    return res.status(200).json(agents);
 
   } catch (err) {
-    console.error(`[AGENT API ERROR]:`, err);
-    res.status(500).json({ error: "Failed to load agents" });
+    console.error(`[AGENT API ERROR]:`, err.message);
+    res.status(err.statusCode || 500).json({
+      error: "Failed to load agents from MongoDB",
+      details: err.message
+    });
   }
 })
 
 //create agents
 route.post('/', verifyToken, async (req, res) => {
   try {
-    const { agentName, description, category, avatar, url, pricingModel, pricingConfig } = req.body;
+    const { agentName, description, category, avatar, url, pricingModel, pricingConfig, platform, pricing } = req.body;
 
     // Construct pricing object
-    const pricingData = {
-      type: pricingModel || 'free',
-      plans: pricingConfig?.selectedPlans || []
-    };
+    let pricingData;
+    if (pricingModel || pricingConfig) {
+      pricingData = {
+        type: pricingModel || 'free',
+        plans: pricingConfig?.selectedPlans || []
+      };
+    } else if (pricing) {
+      pricingData = { type: pricing, plans: [] };
+    } else {
+      pricingData = { type: 'free', plans: [] };
+    }
 
     // Generate Slug explicitly
     const baseSlug = agentName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -100,19 +381,17 @@ route.post('/', verifyToken, async (req, res) => {
     const slug = `${baseSlug}-${uniqueSuffix}`;
 
     // Prepare agent data
-    const adminEmails = [process.env.ADMIN_EMAIL, 'aditilakhera0@gmail.com'].filter(Boolean);
-    const isAdmin = req.user.role?.toLowerCase() === 'admin' ||
-      adminEmails.some(email => req.user.email === email);
+    const isAdmin = isAdminUser(req.user);
 
     const agentData = {
       agentName,
       slug, // Explicitly set slug
       description,
       category,
-      // If avatar is provided, use it; otherwise let Mongoose default handle it (by not including it if it's null/empty)
-      ...(avatar && { avatar }),
+      ...(avatar && { avatar: buildAvatarDocument(avatar) }),
       url,
       pricing: pricingData,
+      platform: platform || 'AI-MALL',
       status: isAdmin ? 'Live' : 'Inactive',
       reviewStatus: isAdmin ? 'Approved' : 'Pending Review', // Set to Pending Review by default for vendors
       owner: req.user._id || req.user.id
@@ -177,42 +456,51 @@ route.post('/buy/:id', async (req, res) => {
     const agentId = req.params.id;
     const { userId } = req.body;
 
-    console.log("USER ID FROM BODY:", userId);
-
     if (!userId) {
       return res.status(400).json({ error: "userId is required" });
     }
 
-    const user = await userModel.findById(userId);
+    if (!mongoose.Types.ObjectId.isValid(userId) || !mongoose.Types.ObjectId.isValid(agentId)) {
+      return res.status(400).json({ error: "Invalid user or agent id" });
+    }
 
-    // const index = user.agents.findIndex(agent => agent._id === agentId);
+    try {
+      await waitForMongoConnection();
+    } catch (connectionError) {
+      return res.status(503).json({
+        error: "MongoDB is not connected",
+        details: connectionError.message
+      });
+    }
 
-    // if (index !== -1) {
-    //   // Remove the item
-    //   user.agents.splice(index, 1);
-    //   return res.status(200).json({
-    //     message: "Agent added successfully",
-    //     user
-    //   });
-
-    // }
+    const [user, agent] = await Promise.all([
+      userModel.findById(userId),
+      agentModel.findOne({ _id: agentId, isDeleted: { $ne: true } })
+    ]);
 
     if (!user) {
       return res.status(404).json({ error: "User Not Found" });
     }
 
-    // Avoid duplicate agent entries
-    const isOwned = user.agents.some(id => id.toString() === agentId);
-    if (!isOwned) {
-      user.agents.push(agentId);
-    } else {
-      return res.status(400).json({ error: "Agent already owned" });
+    if (!agent) {
+      return res.status(404).json({ error: "Agent not found" });
     }
 
+    // Avoid duplicate agent entries
+    const isOwned = user.agents.some(id => id.toString() === agentId);
+    if (isOwned) {
+      return res.status(200).json({
+        message: "Agent already owned",
+        alreadyOwned: true,
+        user: sanitizeUserForResponse(user),
+        agent: await normalizeAgent(agent.toObject ? agent.toObject() : agent)
+      });
+    }
+
+    user.agents.addToSet(agent._id);
     await user.save();
 
     // Record Transaction for Revenue Tracking
-    const agent = await agentModel.findById(agentId);
     if (agent && agent.owner) {
       let amount = 0;
       if (agent.pricing && typeof agent.pricing === 'object') {
@@ -268,7 +556,9 @@ route.post('/buy/:id', async (req, res) => {
 
     res.status(200).json({
       message: "Agent added successfully",
-      user
+      alreadyOwned: false,
+      user: sanitizeUserForResponse(user),
+      agent: await normalizeAgent(agent.toObject ? agent.toObject() : agent)
     });
 
   } catch (err) {
@@ -280,11 +570,49 @@ route.post('/buy/:id', async (req, res) => {
 //get My agents
 route.post("/get_my_agents", async (req, res) => {
   const { userId } = req.body
-  const user = await userModel.findById(userId).populate("agents")
-  if (!user) {
-    return res.status(404).send("User Not Found")
+  try {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ error: "Invalid user id" });
+    }
+
+    await waitForMongoConnection();
+
+    const user = await userModel
+      .findById(userId)
+      .select('-password -verificationCode -resetPasswordOTP -resetPasswordOTPExpires -resetPasswordToken -resetPasswordExpires')
+      .lean()
+      .maxTimeMS(5000);
+
+    if (!user) {
+      return res.status(404).send("User Not Found")
+    }
+
+    const agentIds = (user.agents || [])
+      .map((id) => id?.toString?.() || id)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    if (agentIds.length === 0) {
+      user.agents = [];
+      return res.status(200).json(user);
+    }
+
+    const agents = await agentModel.aggregate([
+      { $match: { _id: { $in: agentIds }, isDeleted: { $ne: true } } },
+      { $addFields: { sortOrder: { $indexOfArray: [agentIds, '$_id'] } } },
+      { $sort: { sortOrder: 1 } },
+      { $project: { ...agentListProjection, sortOrder: 1 } }
+    ]).option({ maxTimeMS: 5000 });
+
+    user.agents = await normalizeAgents(agents || []);
+    return res.status(200).json(user)
+  } catch (err) {
+    console.error("[GET MY AGENTS ERROR]", err);
+    return res.status(err.name === 'MongoNetworkTimeoutError' ? 503 : 500).json({
+      error: "Failed to fetch user agents",
+      details: err.message
+    });
   }
-  res.status(200).json(user)
 })
 
 // Get My Agents (Authenticated)
@@ -295,7 +623,8 @@ route.get("/me", verifyToken, async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: "User Not Found" });
     }
-    res.status(200).json(user.agents);
+    const agents = (user.agents || []).map(agent => agent.toObject ? agent.toObject() : agent);
+    res.status(200).json(await normalizeAgents(agents));
   } catch (err) {
     console.error("Error fetching my agents:", err);
     res.status(500).json({ error: "Server error" });
@@ -307,8 +636,8 @@ route.get("/me", verifyToken, async (req, res) => {
 // Get agents created by me (Vendor)
 route.get('/created-by-me', verifyToken, async (req, res) => {
   try {
-    const agents = await agentModel.find({ owner: req.user.id, isDeleted: { $ne: true } });
-    res.json(agents);
+    const agents = await agentModel.find({ owner: req.user.id, isDeleted: { $ne: true } }).lean();
+    res.json(await normalizeAgents(agents));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -415,7 +744,7 @@ route.post('/approve/:id', verifyToken, async (req, res) => {
 
     // If Admin uploaded an avatar, update it
     if (avatar) {
-      updateData.avatar = avatar;
+      updateData.avatar = buildAvatarDocument(avatar);
     }
 
     const agent = await agentModel.findByIdAndUpdate(
@@ -535,7 +864,7 @@ route.get('/:id/details', verifyToken, async (req, res) => {
     };
 
     res.json({
-      agent,
+      agent: await normalizeAgent(agent.toObject ? agent.toObject() : agent),
       usage
     });
   } catch (err) {
@@ -546,8 +875,11 @@ route.get('/:id/details', verifyToken, async (req, res) => {
 
 route.get('/:id', async (req, res) => {
   try {
-    const agent = await agentModel.findById(req.params.id);
-    res.json(agent);
+    const agent = await agentModel.findById(req.params.id).lean();
+    if (!agent) {
+      return res.status(404).json({ error: "Agent not found" });
+    }
+    res.json(await normalizeAgent(agent));
   } catch (err) {
     res.status(404).json({ error: "Agent not found" });
   }
@@ -561,6 +893,10 @@ route.put('/:id', verifyToken, async (req, res) => {
 
     // If Admin is making it Live, automatically Approve it
     const updateData = { ...req.body };
+    if (updateData.avatar) {
+      updateData.avatar = buildAvatarDocument(updateData.avatar);
+    }
+
     if (isAdmin && updateData.status === 'Live') {
       updateData.reviewStatus = 'Approved';
     }

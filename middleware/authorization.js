@@ -1,5 +1,25 @@
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import User from "../models/User.js";
+
+const waitForMongoConnection = async (timeoutMs = 5000) => {
+  if (mongoose.connection.readyState === 1) return;
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('MongoDB connection timed out'));
+    }, timeoutMs);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      mongoose.connection.off('connected', handleConnected);
+      mongoose.connection.off('error', handleError);
+    };
+    const handleConnected = () => { cleanup(); resolve(); };
+    const handleError = (error) => { cleanup(); reject(error); };
+    mongoose.connection.once('connected', handleConnected);
+    mongoose.connection.once('error', handleError);
+  });
+};
 
 export const verifyToken = async (req, res, next) => {
     // Check for token in Auth Header OR Cookies
@@ -17,8 +37,17 @@ export const verifyToken = async (req, res, next) => {
         const secret = process.env.JWT_SECRET || 'fallback_secret';
         const decoded = jwt.verify(token, secret);
 
+        // Wait for connection to avoid bufferCommands=false crash
+        try {
+            await waitForMongoConnection();
+        } catch (e) {
+            console.warn("DB not connected in verifyToken, using JWT payload:", e.message);
+            req.user = decoded;
+            return next();
+        }
+
         // Fetch fresh user data from DB to ensure role is up-to-date
-        const user = await User.findById(decoded.id || decoded.userId || decoded._id).select('-password');
+        const user = await User.findById(decoded.id || decoded.userId || decoded._id).select('-password').maxTimeMS(5000);
 
         if (!user) {
             return res.status(401).json({ message: "User not found" });

@@ -8,7 +8,9 @@ const __dirname = path.dirname(__filename);
 // Explicitly load .env from AIMALL-BACKEND root
 dotenv.config({ path: path.join(__dirname, '../.env') });
 
-console.log("DEBUG ENV: MONGODB_ATLAS_URI from process.env:", process.env.MONGODB_ATLAS_URI);
+if (process.env.NODE_ENV !== 'production') {
+  console.log("DEBUG ENV: MONGODB_ATLAS_URI configured:", Boolean(process.env.MONGODB_ATLAS_URI));
+}
 
 export const PORT = process.env.PORT || 8080;
 export const MONGO_URI = process.env.MONGODB_ATLAS_URI;

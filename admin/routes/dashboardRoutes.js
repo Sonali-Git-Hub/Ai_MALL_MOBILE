@@ -7,6 +7,7 @@ import Transaction from "../../models/Transaction.js";
 import Notification from "../../models/Notification.js";
 import Settings from "../../models/Settings.js";
 import { updateRateLimit } from "../middleware/dynamicRateLimiter.js";
+import { normalizeStoredAvatar } from "../../services/avatarService.js";
 const router = express.Router();
 
 // Dashboard Stats
@@ -115,7 +116,7 @@ router.get('/admin/stats', async (req, res) => {
         reviewStatus: a.reviewStatus || 'Draft',
         deletionStatus: a.deletionStatus || 'None',
         isDeleted: a.isDeleted || false,
-        avatar: a.avatar || '/AGENTS_IMG/default.png',
+        avatar: normalizeStoredAvatar(a.avatar).url,
         usageCount: usageMap[a._id.toString()] || 0
       }))
     });

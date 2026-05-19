@@ -27,6 +27,24 @@ const AccessSchema = new mongoose.Schema(
     { _id: false }
 );
 
+const AvatarSchema = new mongoose.Schema(
+    {
+        url: {
+            type: String,
+            default: "/logo/Logo.png"
+        },
+        storagePath: {
+            type: String,
+            default: ""
+        },
+        uploadedAt: {
+            type: Date,
+            default: null
+        }
+    },
+    { _id: false }
+);
+
 const AgentSchema = new mongoose.Schema(
     {
         agentName: {
@@ -54,10 +72,19 @@ const AgentSchema = new mongoose.Schema(
             default: "general"
         },
 
-        avatar: {
+        platform: {
             type: String,
-            required: true,
-            default: "/AGENTS_IMG/default.png"
+            enum: ["AI-MALL", "A-SERIES", "BOTH"],
+            default: "AI-MALL"
+        },
+
+        avatar: {
+            type: AvatarSchema,
+            default: () => ({
+                url: "/logo/Logo.png",
+                storagePath: "",
+                uploadedAt: null
+            })
         },
 
         url: {

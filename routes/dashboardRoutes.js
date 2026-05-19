@@ -7,6 +7,7 @@ import Transaction from "../models/Transaction.js";
 import Notification from "../models/Notification.js";
 import Settings from "../models/Settings.js";
 import { updateRateLimit } from "../middleware/dynamicRateLimiter.js";
+import { normalizeStoredAvatar } from "../services/avatarService.js";
 const router = express.Router();
 
 // Dashboard Stats
@@ -44,13 +45,13 @@ router.get('/admin/stats', async (req, res) => {
       totalVendors,
       pendingVendorApprovalsCount
     ] = await Promise.all([
-      User.countDocuments().lean(),
-      Agent.find().sort({ updatedAt: -1 }).lean(),
-      Agent.countDocuments({ status: { $in: ['Live', 'active', 'Active'] } }).lean(),
-      Agent.countDocuments({ reviewStatus: 'Pending Review' }).lean(),
-      Report.countDocuments({ status: 'open' }).lean(),
-      Agent.find().sort({ createdAt: -1 }).limit(3).lean(),
-      Report.find().sort({ timestamp: -1 }).limit(3).lean(),
+      User.countDocuments().lean().maxTimeMS(5000),
+      Agent.find().sort({ updatedAt: -1 }).lean().maxTimeMS(5000),
+      Agent.countDocuments({ status: { $in: ['Live', 'active', 'Active'] } }).lean().maxTimeMS(5000),
+      Agent.countDocuments({ reviewStatus: 'Pending Review' }).lean().maxTimeMS(5000),
+      Report.countDocuments({ status: 'open' }).lean().maxTimeMS(5000),
+      Agent.find().sort({ createdAt: -1 }).limit(3).lean().maxTimeMS(5000),
+      Report.find().sort({ timestamp: -1 }).limit(3).lean().maxTimeMS(5000),
       Transaction.aggregate([
         { $match: { status: 'Success' } },
         {
@@ -61,14 +62,14 @@ router.get('/admin/stats', async (req, res) => {
             netEarnings: { $sum: "$netAmount" }
           }
         }
-      ]),
+      ]).option({ maxTimeMS: 5000 }),
       User.aggregate([
         { $match: { agents: { $exists: true, $not: { $size: 0 } } } },
         { $unwind: "$agents" },
         { $group: { _id: "$agents", count: { $sum: 1 } } }
-      ]),
-      User.countDocuments({ isVendor: true }).lean(),
-      User.countDocuments({ isVendor: true, vendorStatus: 'pending' }).lean()
+      ]).option({ maxTimeMS: 5000 }),
+      User.countDocuments({ isVendor: true }).lean().maxTimeMS(5000),
+      User.countDocuments({ isVendor: true, vendorStatus: 'pending' }).lean().maxTimeMS(5000)
     ]);
 
     const usageMap = (usageCountsData || []).reduce((acc, item) => {
@@ -121,10 +122,11 @@ router.get('/admin/stats', async (req, res) => {
         url: a.url || '',
         category: a.category || '',
         pricing: a.pricing || 'Free',
+        platform: a.platform || 'AI-MALL',
         status: a.status || 'Inactive',
         reviewStatus: a.reviewStatus || 'Draft',
         deletionStatus: a.deletionStatus || 'None',
-        avatar: a.avatar || '/AGENTS_IMG/default.png',
+        avatar: normalizeStoredAvatar(a.avatar).url,
         owner: a.owner,
         usageCount: usageMap[a._id.toString()] || 0
       }))
