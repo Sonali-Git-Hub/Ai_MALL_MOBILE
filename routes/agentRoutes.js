@@ -11,7 +11,7 @@ import { createAgentWithAvatar } from '../controllers/agentController.js'
 import { DEFAULT_AGENT_AVATAR_URL, getAvatarForResponse, normalizeStoredAvatar } from '../services/avatarService.js'
 const route = express.Router()
 
-const MARKETPLACE_STATUS_REGEX = /^\s*(live|active|published)\s*$/i;
+const MARKETPLACE_STATUS_REGEX = /^\s*(live|active|published|upcoming)\s*$/i;
 const MARKETPLACE_REVIEW_REGEX = /^\s*approved\s*$/i;
 const INLINE_AVATAR_URL_MAX_LENGTH = 2048;
 
@@ -101,6 +101,7 @@ const normalizeStatus = (status) => {
   const value = String(status || '').trim();
   if (!value || /^live$/i.test(value) || /^published$/i.test(value)) return 'Live';
   if (/^active$/i.test(value)) return 'active';
+  if (/^upcoming$/i.test(value)) return 'Upcoming';
   return value;
 };
 
@@ -265,6 +266,7 @@ const agentListProjection = {
   owner: 1,
   vendor: 1,
   pricing: 1,
+  source: { $ifNull: ['$source', 'manual'] },
   createdAt: 1,
   updatedAt: 1
 };

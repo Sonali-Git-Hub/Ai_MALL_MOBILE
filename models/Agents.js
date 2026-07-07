@@ -155,6 +155,98 @@ const AgentSchema = new mongoose.Schema(
         isDeleted: {
             type: Boolean,
             default: false
+        },
+
+        subcategory: {
+            type: String,
+            default: ""
+        },
+
+        logo: {
+            type: String,
+            default: ""
+        },
+
+        banner: {
+            type: String,
+            default: ""
+        },
+
+        prompt: {
+            type: String,
+            default: ""
+        },
+
+        welcomeMessage: {
+            type: String,
+            default: ""
+        },
+
+        knowledgeBaseUrl: {
+            type: String,
+            default: ""
+        },
+
+        website: {
+            type: String,
+            default: ""
+        },
+
+        email: {
+            type: String,
+            default: ""
+        },
+
+        phone: {
+            type: String,
+            default: ""
+        },
+
+        tags: {
+            type: Array,
+            default: []
+        },
+
+        industry: {
+            type: String,
+            default: ""
+        },
+
+        version: {
+            type: String,
+            default: "1.0.0"
+        },
+
+        language: {
+            type: String,
+            default: "en"
+        },
+
+        source: {
+            type: String,
+            enum: ['manual', 'google_sheet'],
+            default: 'manual'
+        },
+
+        sheetId: {
+            type: String,
+            default: ""
+        },
+        spreadsheetUrl: {
+            type: String,
+            default: ""
+        },
+        sheetRowId: {
+            type: String,
+            default: ""
+        },
+        lastSyncedAt: {
+            type: Date,
+            default: null
+        },
+        lastModifiedHash: {
+            type: String,
+            default: ""
         }
     },
     {

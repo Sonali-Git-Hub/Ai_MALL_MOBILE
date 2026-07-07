@@ -5,6 +5,7 @@ import { getAvatarForResponse, uploadAgentAvatar } from '../services/avatarServi
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { createSlug } from '../utils/slug.js';
+import { normalizeCategory } from '../utils/category.js';
 
 const parseMaybeJson = (value, fallback) => {
   if (value === undefined || value === null || value === '') return fallback;
@@ -67,7 +68,7 @@ const buildAgentPayload = (req, ownerId) => {
     agentName: agentName.trim(),
     slug: createSlug(agentName),
     description: description.trim(),
-    category: category || 'general',
+    category: normalizeCategory(category),
     platform: req.body.platform || 'AI-MALL',
     url: url || req.body.agentUrl || '',
     pricing: normalizePricing(req.body),
@@ -85,7 +86,8 @@ const buildAgentPayload = (req, ownerId) => {
       url: '/logo/Logo.png',
       storagePath: '',
       uploadedAt: null
-    }
+    },
+    source: 'manual'
   };
 };
 

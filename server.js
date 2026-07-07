@@ -35,6 +35,10 @@ import paymentRoutes from "./routes/paymentRoutes.js";
 import reminderRoutes from "./routes/reminderRoutes.js";
 import personalTaskRoutes from "./routes/personalTaskRoutes.js";
 import ssoRoutes from "./routes/ssoRoutes.js";
+import adminSheetRoutes from "./routes/adminSheetRoutes.js";
+import { verifyToken } from "./middleware/authorization.js";
+import Agent from "./models/Agents.js";
+import { normalizeCategory } from "./utils/category.js";
 
 const app = express();
 
@@ -125,6 +129,23 @@ app.use('/api/payment', paymentRoutes);
 app.use('/api/reminders', reminderRoutes);
 app.use('/api/personal-assistant', personalTaskRoutes);
 app.use('/api/auth/sso', ssoRoutes); // SSO generate + handoff endpoints
+app.use('/api/admin/sheet', verifyToken, (req, res, next) => {
+  const adminEmails = [
+    process.env.ADMIN_EMAIL,
+    ...(process.env.ADMIN_EMAILS || '').split(','),
+    'admin@uwo24.com',
+    'aditilakhera0@gmail.com',
+    'admin@aimall.com'
+  ].map(email => email?.trim().toLowerCase()).filter(Boolean);
+  
+  const role = req.user?.role?.toLowerCase?.();
+  const isAdmin = role === 'admin' || adminEmails.includes(req.user?.email?.toLowerCase?.());
+  
+  if (!isAdmin) {
+    return res.status(403).json({ success: false, error: 'Access denied. Admins only.' });
+  }
+  next();
+}, adminSheetRoutes);
 
 // Global Error Handler
 app.use((err, req, res, next) => {
@@ -154,8 +175,46 @@ const startServer = async () => {
     });
 
     // Attempt DB connection in background
-    connectDB().then(() => {
+    connectDB().then(async () => {
       console.log("Database connection successful.");
+      try {
+        console.log("Running automatic agent source migration...");
+        const gsRes = await Agent.updateMany(
+          { source: { $in: ["GS", "google_sheet"] } },
+          { $set: { source: "google_sheet" } }
+        );
+        console.log(`Updated ${gsRes.modifiedCount} agents from GS to google_sheet.`);
+
+        const manualRes = await Agent.updateMany(
+          { source: { $nin: ["google_sheet"] } },
+          { $set: { source: "manual" } }
+        );
+        console.log(`Updated ${manualRes.modifiedCount} undefined/old agents to manual.`);
+
+        console.log("Running automatic category normalization migration...");
+        const allAgents = await Agent.find({}).lean();
+        let migratedCount = 0;
+        for (const agent of allAgents) {
+          const name = agent.agentName || agent.name || '';
+          if (agent.source === 'google_sheet' && /Ai CashFlow|Ai Builder|Ai Creatives/i.test(name)) {
+            if (agent.category !== 'Upcoming') {
+              await Agent.updateOne({ _id: agent._id }, { $set: { category: 'Upcoming' } });
+              migratedCount++;
+              continue;
+            }
+          }
+
+          const currentCat = agent.category;
+          const normalized = normalizeCategory(currentCat);
+          if (currentCat !== normalized) {
+            await Agent.updateOne({ _id: agent._id }, { $set: { category: normalized } });
+            migratedCount++;
+          }
+        }
+        console.log(`Successfully migrated/normalized categories for ${migratedCount} agents.`);
+      } catch (migErr) {
+        console.error("Failed to run startup migrations:", migErr);
+      }
     }).catch((dbErr) => {
       console.warn("⚠️  MongoDB connection failed. Server running without database:");
       console.warn(dbErr.message);
