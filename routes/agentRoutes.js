@@ -9,6 +9,9 @@ import { checkKillSwitch } from '../middleware/checkKillSwitch.js'
 import { avatarUpload } from '../middleware/avatarUpload.js'
 import { createAgentWithAvatar } from '../controllers/agentController.js'
 import { DEFAULT_AGENT_AVATAR_URL, getAvatarForResponse, normalizeStoredAvatar } from '../services/avatarService.js'
+import cloudinaryModule from '../services/cloudinary.service.js'
+const { cloudinary } = cloudinaryModule
+
 const route = express.Router()
 
 const MARKETPLACE_STATUS_REGEX = /^\s*(live|active|published|upcoming)\s*$/i;
@@ -382,15 +385,35 @@ route.post('/', verifyToken, async (req, res) => {
     const uniqueSuffix = Date.now().toString(36);
     const slug = `${baseSlug}-${uniqueSuffix}`;
 
-    // Prepare agent data
     const isAdmin = isAdminUser(req.user);
+    let avatarDoc;
+    if (avatar) {
+      if (typeof avatar === 'string' && avatar.startsWith('data:')) {
+        try {
+          const uploadResult = await cloudinary.uploader.upload(avatar, {
+            folder: 'avatars',
+            public_id: `avatar_${req.user.id || req.user._id}_${Date.now()}`
+          });
+          avatarDoc = {
+            url: uploadResult.secure_url,
+            storagePath: '',
+            uploadedAt: new Date()
+          };
+        } catch (uploadError) {
+          console.error('[AGENT CREATE AVATAR UPLOAD ERROR]', uploadError);
+          avatarDoc = buildAvatarDocument(avatar);
+        }
+      } else {
+        avatarDoc = buildAvatarDocument(avatar);
+      }
+    }
 
     const agentData = {
       agentName,
       slug, // Explicitly set slug
       description,
       category,
-      ...(avatar && { avatar: buildAvatarDocument(avatar) }),
+      ...(avatarDoc && { avatar: avatarDoc }),
       url,
       pricing: pricingData,
       platform: platform || 'AI-MALL',
@@ -746,7 +769,24 @@ route.post('/approve/:id', verifyToken, async (req, res) => {
 
     // If Admin uploaded an avatar, update it
     if (avatar) {
-      updateData.avatar = buildAvatarDocument(avatar);
+      if (typeof avatar === 'string' && avatar.startsWith('data:')) {
+        try {
+          const uploadResult = await cloudinary.uploader.upload(avatar, {
+            folder: 'avatars',
+            public_id: `avatar_${req.user.id || req.user._id}_${Date.now()}`
+          });
+          updateData.avatar = {
+            url: uploadResult.secure_url,
+            storagePath: '',
+            uploadedAt: new Date()
+          };
+        } catch (uploadError) {
+          console.error('[AGENT APPROVE AVATAR UPLOAD ERROR]', uploadError);
+          updateData.avatar = buildAvatarDocument(avatar);
+        }
+      } else {
+        updateData.avatar = buildAvatarDocument(avatar);
+      }
     }
 
     const agent = await agentModel.findByIdAndUpdate(
@@ -896,7 +936,24 @@ route.put('/:id', verifyToken, async (req, res) => {
     // If Admin is making it Live, automatically Approve it
     const updateData = { ...req.body };
     if (updateData.avatar) {
-      updateData.avatar = buildAvatarDocument(updateData.avatar);
+      if (typeof updateData.avatar === 'string' && updateData.avatar.startsWith('data:')) {
+        try {
+          const uploadResult = await cloudinary.uploader.upload(updateData.avatar, {
+            folder: 'avatars',
+            public_id: `avatar_${req.user.id || req.user._id}_${Date.now()}`
+          });
+          updateData.avatar = {
+            url: uploadResult.secure_url,
+            storagePath: '',
+            uploadedAt: new Date()
+          };
+        } catch (uploadError) {
+          console.error('[AGENT UPDATE AVATAR UPLOAD ERROR]', uploadError);
+          updateData.avatar = buildAvatarDocument(updateData.avatar);
+        }
+      } else {
+        updateData.avatar = buildAvatarDocument(updateData.avatar);
+      }
     }
 
     if (isAdmin && updateData.status === 'Live') {

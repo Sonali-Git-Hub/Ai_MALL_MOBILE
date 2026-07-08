@@ -26,9 +26,20 @@ const sanitizePathPart = (value) => {
 
 const isDataUrl = (value) => typeof value === 'string' && /^data:/i.test(value.trim());
 
+const convertGoogleDriveUrl = (url) => {
+  if (typeof url !== 'string') return url;
+  const driveRegex = /(?:drive\.google\.com\/(?:file\/d\/|open\?id=)|docs\.google\.com\/(?:file\/d\/|open\?id=))([a-zA-Z0-9_-]+)/;
+  const match = url.match(driveRegex);
+  if (match && match[1]) {
+    return `https://lh3.googleusercontent.com/d/${match[1]}`;
+  }
+  return url;
+};
+
 const normalizeAvatarUrl = (value) => {
   if (!value || isDataUrl(value)) return DEFAULT_AGENT_AVATAR_URL;
-  return value === LEGACY_DEFAULT_AGENT_AVATAR_URL ? DEFAULT_AGENT_AVATAR_URL : value;
+  const converted = convertGoogleDriveUrl(value);
+  return converted === LEGACY_DEFAULT_AGENT_AVATAR_URL ? DEFAULT_AGENT_AVATAR_URL : converted;
 };
 
 const getCachedSignedUrl = async (storagePath) => {

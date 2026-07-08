@@ -8,6 +8,16 @@ import { calculateAgentHash } from '../utils/hash.js';
 
 const router = express.Router();
 
+const convertGoogleDriveUrl = (url) => {
+  if (typeof url !== 'string') return url;
+  const driveRegex = /(?:drive\.google\.com\/(?:file\/d\/|open\?id=)|docs\.google\.com\/(?:file\/d\/|open\?id=))([a-zA-Z0-9_-]+)/;
+  const match = url.match(driveRegex);
+  if (match && match[1]) {
+    return `https://lh3.googleusercontent.com/d/${match[1]}`;
+  }
+  return url;
+};
+
 // Simple in-memory upload state tracking
 let currentUploadState = {
   status: 'idle', // 'syncing', 'synced', 'uploading', 'completed', 'failed'
@@ -201,7 +211,8 @@ router.post('/sync', async (req, res) => {
       if (parsedAgent.category !== match.category) changes.push('Category Changed');
       if ((parsedAgent.prompt || '') !== (match.prompt || '')) changes.push('Prompt Updated');
       if ((parsedAgent.welcomeMessage || '') !== (match.welcomeMessage || '')) changes.push('Welcome Message Updated');
-      if (parsedAgent.logoUrl && parsedAgent.logoUrl !== match.logo && parsedAgent.logoUrl !== match.avatar?.url) {
+      const convertedLogoUrl = convertGoogleDriveUrl(parsedAgent.logoUrl);
+      if (parsedAgent.logoUrl && convertedLogoUrl !== match.logo && convertedLogoUrl !== match.avatar?.url) {
         changes.push('Logo Updated');
       }
       if (parsedAgent.bannerUrl && parsedAgent.bannerUrl !== match.banner) changes.push('Banner Updated');
@@ -289,14 +300,15 @@ router.post('/upload', async (req, res) => {
             pricingData = { type: 'subscription', plans: [item.planMonthly ? { name: 'Monthly', price: item.planMonthly, period: 'monthly' } : null, item.planYearly ? { name: 'Yearly', price: item.planYearly, period: 'yearly' } : null].filter(Boolean) };
           }
           const tagsArray = item.tags ? item.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
+          const convertedLogoUrl = convertGoogleDriveUrl(item.logoUrl);
           const agentPayload = {
             agentName: item.agentName,
             slug,
             description: item.description,
             category: item.category,
             subcategory: item.subCategory,
-            avatar: { url: item.logoUrl || '/logo/Logo.png', storagePath: '', uploadedAt: null },
-            logo: item.logoUrl,
+            avatar: { url: convertedLogoUrl || '/logo/Logo.png', storagePath: '', uploadedAt: null },
+            logo: convertedLogoUrl,
             banner: item.bannerUrl,
             prompt: item.prompt,
             welcomeMessage: item.welcomeMessage,
@@ -335,7 +347,8 @@ router.post('/upload', async (req, res) => {
             pricingData = { type: 'subscription', plans: [item.planMonthly ? { name: 'Monthly', price: item.planMonthly, period: 'monthly' } : null, item.planYearly ? { name: 'Yearly', price: item.planYearly, period: 'yearly' } : null].filter(Boolean) };
           }
           const tagsArray = item.tags ? item.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
-          await Agent.updateOne({ _id: item.dbId }, { $set: { agentName: item.agentName, description: item.description, category: item.category, subcategory: item.subCategory, logo: item.logoUrl, 'avatar.url': item.logoUrl || '/logo/Logo.png', banner: item.bannerUrl, prompt: item.prompt, welcomeMessage: item.welcomeMessage, knowledgeBaseUrl: item.knowledgeBaseUrl, website: item.website, email: item.email, phone: item.phone, tags: tagsArray, industry: item.industry, version: item.version || '1.0.0', language: item.language || 'en', url: item.website || '', pricing: pricingData, status: item.status || 'Live', sheetId: item.sheetId, spreadsheetUrl: item.spreadsheetUrl, sheetRowId: item.sheetRowId, lastSyncedAt: new Date(), lastModifiedHash: item.lastModifiedHash } });
+          const convertedLogoUrl = convertGoogleDriveUrl(item.logoUrl);
+          await Agent.updateOne({ _id: item.dbId }, { $set: { agentName: item.agentName, description: item.description, category: item.category, subcategory: item.subCategory, logo: convertedLogoUrl, avatar: { url: convertedLogoUrl || '/logo/Logo.png', storagePath: '', uploadedAt: new Date() }, banner: item.bannerUrl, prompt: item.prompt, welcomeMessage: item.welcomeMessage, knowledgeBaseUrl: item.knowledgeBaseUrl, website: item.website, email: item.email, phone: item.phone, tags: tagsArray, industry: item.industry, version: item.version || '1.0.0', language: item.language || 'en', url: item.website || '', pricing: pricingData, status: item.status || 'Live', sheetId: item.sheetId, spreadsheetUrl: item.spreadsheetUrl, sheetRowId: item.sheetRowId, lastSyncedAt: new Date(), lastModifiedHash: item.lastModifiedHash } });
           currentUploadState.progress.updated++;
         } catch (itemErr) { currentUploadState.progress.failed++; }
         currentUploadState.progress.current++;
