@@ -153,4 +153,64 @@ router.post('/handoff', async (req, res) => {
   }
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. POST /api/auth/sso/uwo-login
+//    Called after UWO Central Auth succeeds.
+//    Provisions user & session in AIMALL DB so authentication state is fully synced.
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/uwo-login', async (req, res) => {
+  const { email, name, uwo_token } = req.body;
+
+  if (!email) {
+    return res.status(400).json({ error: 'Missing email' });
+  }
+
+  try {
+    let user = await UserModel.findOne({ email });
+
+    if (!user) {
+      console.log(`[UWO SSO] JIT provisioning AIMALL user → ${email}`);
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(crypto.randomBytes(20).toString('hex'), salt);
+      user = await UserModel.create({
+        name: name || email.split('@')[0],
+        email,
+        password: hashedPassword,
+        isVerified: true,
+      });
+    } else {
+      user.lastLogin = new Date();
+      await user.save();
+    }
+
+    // Issue a full AIMALL session JWT
+    const sessionToken = generateTokenAndSetCookies(
+      res,
+      user._id,
+      user.email,
+      user.name,
+      user.role || 'user'
+    );
+
+    console.log(`[UWO SSO] ✅ AIMALL session created for ${email}`);
+
+    return res.status(200).json({
+      token: sessionToken,
+      uwo_access_token: uwo_token,
+      user: {
+        id: user._id,
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role || 'user',
+        avatar: user.avatar || '/User.jpeg',
+        token: sessionToken,
+      },
+    });
+  } catch (err) {
+    console.error('[UWO SSO] AIMALL session creation error:', err);
+    return res.status(500).json({ error: 'UWO SSO login failed', details: err.message });
+  }
+});
+
 export default router;
