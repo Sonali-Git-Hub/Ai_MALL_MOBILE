@@ -92,6 +92,16 @@ const AgentSchema = new mongoose.Schema(
             default: ""
         },
 
+        playStoreUrl: {
+            type: String,
+            default: ""
+        },
+
+        appStoreUrl: {
+            type: String,
+            default: ""
+        },
+
         vendor: {
             type: VendorSchema,
             default: {}
