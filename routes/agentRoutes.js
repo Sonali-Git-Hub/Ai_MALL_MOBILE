@@ -66,7 +66,7 @@ const waitForMongoConnection = async (timeoutMs = 5000) => {
   });
 };
 
-const buildAgentFilter = ({ view, featured, category, search } = {}) => {
+const buildAgentFilter = ({ view, featured, category, search, ourProducts, tm } = {}) => {
   const filter = { isDeleted: { $ne: true } };
 
   if (view === 'admin') {
@@ -127,6 +127,16 @@ const buildAgentFilter = ({ view, featured, category, search } = {}) => {
         { description: searchRegex },
         { category: searchRegex }
       ]
+    });
+  }
+
+  if (ourProducts === 'true' || tm === 'true') {
+    filter.$and.push({
+      $or: [
+        { agentName: /aieducation|ai education|ai ads|ai legal|uwo connect/i },
+        { slug: /aieducation|ai-ap-s|ai-legal|uwo-connect/i }
+      ],
+      agentName: { $not: /ai sales|aibase|aibiz/i }
     });
   }
 
