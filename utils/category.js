@@ -5,6 +5,9 @@ const CATEGORY_MAP = {
   'operations': 'Business',
   'company': 'Business',
   'enterprise': 'Business',
+  'legal': 'Business',
+  'legal & compliance': 'Business',
+  'compliance': 'Business',
 
   // Data & Intelligence
   'data': 'Data & Intelligence',
@@ -77,7 +80,7 @@ export function normalizeCategory(cat) {
   }
 
   // 2. Partial string matching
-  if (clean.includes('business') || clean.includes('operation') || clean.includes('enterprise') || clean.includes('company')) {
+  if (clean.includes('business') || clean.includes('operation') || clean.includes('enterprise') || clean.includes('company') || clean.includes('legal') || clean.includes('compliance') || clean.includes('law')) {
     return 'Business';
   }
   if (clean.includes('data') || clean.includes('analytic') || clean.includes('intelligence') || clean.includes('research') || clean.includes('science') || clean.includes('bi')) {
