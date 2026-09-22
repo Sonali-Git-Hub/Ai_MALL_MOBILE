@@ -66,7 +66,7 @@ const waitForMongoConnection = async (timeoutMs = 5000) => {
   });
 };
 
-const buildAgentFilter = ({ view, featured } = {}) => {
+const buildAgentFilter = ({ view, featured, category, search } = {}) => {
   const filter = { isDeleted: { $ne: true } };
 
   if (view === 'admin') {
@@ -95,6 +95,39 @@ const buildAgentFilter = ({ view, featured } = {}) => {
 
   if (featured === 'true') {
     filter.featured = true;
+  }
+
+  if (category && category !== 'all') {
+    if (category.toLowerCase() === 'upcoming') {
+      filter.$and.push({
+        $or: [
+          { category: /^upcoming$/i },
+          { status: /^upcoming$/i }
+        ]
+      });
+    } else {
+      filter.$and.push({
+        category: new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        status: { $not: /^upcoming$/i }
+      });
+    }
+  }
+
+  if (search && search.trim()) {
+    const q = search.trim();
+    const cleanQ = q.replace(/[^a-z0-9]/g, '');
+    const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const searchRegex = new RegExp(escapedQ, 'i');
+    const cleanRegex = cleanQ ? new RegExp(cleanQ, 'i') : searchRegex;
+
+    filter.$and.push({
+      $or: [
+        { agentName: searchRegex },
+        { slug: cleanRegex },
+        { description: searchRegex },
+        { category: searchRegex }
+      ]
+    });
   }
 
   return filter;
@@ -311,30 +344,69 @@ const fetchMarketplaceAgentsFromDb = async (queryParams = {}) => {
     throw error;
   }
 
+  const isAll = queryParams.all === 'true';
+  const page = Math.max(1, Number.parseInt(queryParams.page, 10) || 1);
+  const limit = isAll
+    ? (parseLimit(queryParams.limit) || 200)
+    : Math.min(100, Math.max(1, Number.parseInt(queryParams.limit, 10) || 15));
+  const skip = isAll ? 0 : (page - 1) * limit;
+
   const filter = buildAgentFilter({ ...queryParams, view: 'marketplace' });
-  const limit = parseLimit(queryParams.limit) || 100;
   const pipeline = [
     { $match: filter },
     { $sort: { createdAt: -1, _id: -1 } },
-    { $limit: limit },
-    { $project: agentListProjection }
+    {
+      $facet: {
+        totalCount: [{ $count: 'count' }],
+        agents: [
+          ...(isAll ? [] : [{ $skip: skip }]),
+          { $limit: limit },
+          { $project: agentListProjection }
+        ]
+      }
+    }
   ];
 
-  const agents = await withTimeout(
+  const result = await withTimeout(
     agentModel.aggregate(pipeline).allowDiskUse(false).option({ maxTimeMS: 5000 }).exec(),
     8000,
     'MongoDB marketplace query timed out'
   );
 
-  return normalizeAgents(agents);
+  const total = result[0]?.totalCount[0]?.count || 0;
+  const rawAgents = result[0]?.agents || [];
+  const normalized = await normalizeAgents(rawAgents);
+  const totalPages = Math.ceil(total / limit) || 1;
+  const hasMore = !isAll && page < totalPages;
+
+  return {
+    agents: normalized,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages,
+      hasMore
+    },
+    total,
+    count: normalized.length,
+    hasMore
+  };
 };
 
 //get all agents from MongoDB only
 route.get("/marketplace", async (req, res) => {
   try {
-    const agents = await fetchMarketplaceAgentsFromDb(req.query);
-    console.log(`[AGENT API] Loaded ${agents.length} marketplace agents from MongoDB.`);
-    res.status(200).json({ agents, source: 'mongodb', count: agents.length });
+    const result = await fetchMarketplaceAgentsFromDb(req.query);
+    console.log(`[AGENT API] Loaded ${result.agents.length}/${result.total} marketplace agents from MongoDB (page ${result.pagination.page}).`);
+    res.status(200).json({
+      agents: result.agents,
+      pagination: result.pagination,
+      total: result.total,
+      count: result.count,
+      hasMore: result.hasMore,
+      source: 'mongodb'
+    });
   } catch (err) {
     console.error(`[AGENT API] MongoDB marketplace fetch failed:`, err.message);
     res.status(err.statusCode || 500).json({
