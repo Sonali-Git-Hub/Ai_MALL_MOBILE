@@ -23,7 +23,7 @@ const RESTORE_AGENTS = [
         pricing: { type: "Free" },
         status: "Live",
         category: "Business OS",
-        avatar: "https://images.unsplash.com/photo-1589254065878-42c9da997008?q=80&w=2070&auto=format&fit=crop"
+        avatar: "/logo/aisalogo.svg"
     },
     {
         agentName: "AISTREAM™",
