@@ -133,10 +133,10 @@ const buildAgentFilter = ({ view, featured, category, search, ourProducts, tm } 
   if (ourProducts === 'true' || tm === 'true') {
     filter.$and.push({
       $or: [
-        { agentName: /aieducation|ai education|ai ads|ai legal|uwo connect/i },
-        { slug: /aieducation|ai-ap-s|ai-legal|uwo-connect/i }
+        { agentName: /aieducation|ai education|ai ads|ai legal|uwo connect|aisa|aischool|ai school/i },
+        { slug: /aieducation|ai-ap-s|ai-legal|uwo-connect|aisa|aischool/i }
       ],
-      agentName: { $not: /ai sales|aibase|aibiz/i }
+      agentName: { $not: /ai\s*sales|aibase|aibiz/i }
     });
   }
 
