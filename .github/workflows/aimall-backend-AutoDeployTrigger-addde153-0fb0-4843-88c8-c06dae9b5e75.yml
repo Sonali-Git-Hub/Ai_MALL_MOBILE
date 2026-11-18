@@ -1,0 +1,49 @@
+name: Trigger auto deployment for aimall-backend
+
+# When this action will be executed
+on:
+  # Automatically trigger it when detected changes in repo
+  push:
+    branches: 
+      [ main ]
+    paths:
+    - '**'
+    - '.github/workflows/aimall-backend-AutoDeployTrigger-addde153-0fb0-4843-88c8-c06dae9b5e75.yml'
+
+  # Allow manual trigger 
+  workflow_dispatch:      
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions: 
+      id-token: write #This is required for requesting the OIDC JWT Token
+      contents: read #Required when GH token is used to authenticate with private repo
+
+    steps:
+      - name: Checkout to the branch
+        uses: actions/checkout@v2
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AIMALLBACKEND_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AIMALLBACKEND_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AIMALLBACKEND_AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push container image to registry
+        uses: azure/container-apps-deploy-action@v2
+        with:
+          appSourcePath: ${{ github.workspace }}
+          _dockerfilePathKey_: _dockerfilePath_
+          _targetLabelKey_: _targetLabel_
+          registryUrl: uworegistry.azurecr.io
+          registryUsername: ${{ secrets.AIMALLBACKEND_REGISTRY_USERNAME }}
+          registryPassword: ${{ secrets.AIMALLBACKEND_REGISTRY_PASSWORD }}
+          containerAppName: aimall-backend
+          resourceGroup: UWO-Connect
+          imageToBuild: uworegistry.azurecr.io/aimall-backend:${{ github.sha }}
+          _buildArgumentsKey_: |
+            _buildArgumentsValues_
+
+
