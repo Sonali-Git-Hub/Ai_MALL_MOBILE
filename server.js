@@ -104,6 +104,10 @@ app.get("/", (req, res) => {
   res.send("All working")
 })
 
+app.get("/api/health", (req, res) => {
+  res.status(200).json({ status: "ok", service: "aimall-backend" });
+});
+
 // Log all /api requests
 app.use('/api', (req, res, next) => {
   console.log(`[API DEBUG] ${req.method} ${req.url}`);

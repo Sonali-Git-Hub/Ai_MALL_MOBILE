@@ -66,29 +66,40 @@ jobs:
         run: |
           az config set extension.use_dynamic_install=yes_without_prompt
           IMAGE="uworegistry.azurecr.io/aimall-backend:${{ github.sha }}"
+
+          BACKEND_RG=$(az resource list --name aimall-backend --resource-type "Microsoft.App/containerApps" --query "[0].resourceGroup" -o tsv 2>/dev/null | tr -d '\r') || true
+          if [ -z "$BACKEND_RG" ]; then
+            if az containerapp show --name aimall-backend --resource-group UWO-rg >/dev/null 2>&1; then
+              BACKEND_RG="UWO-rg"
+            else
+              BACKEND_RG="UWO-Connect"
+            fi
+          fi
+          echo "Deploying aimall-backend to resource group: $BACKEND_RG"
+
           if [ -n "$REG_USER" ] && [ -n "$REG_PASS" ]; then
             az containerapp registry set \
               --name aimall-backend \
-              --resource-group UWO-Connect \
+              --resource-group "$BACKEND_RG" \
               --server uworegistry.azurecr.io \
               --username "$REG_USER" \
               --password "$REG_PASS" || true
           fi
           az containerapp ingress enable \
             --name aimall-backend \
-            --resource-group UWO-Connect \
+            --resource-group "$BACKEND_RG" \
             --type external \
             --target-port 8080 || \
           az containerapp ingress update \
             --name aimall-backend \
-            --resource-group UWO-Connect \
+            --resource-group "$BACKEND_RG" \
             --target-port 8080 || true
           az containerapp update \
             --name aimall-backend \
-            --resource-group UWO-Connect \
+            --resource-group "$BACKEND_RG" \
             --image "$IMAGE"
 
-          BACKEND_FQDN=$(az containerapp show --name aimall-backend --resource-group UWO-Connect --query "properties.configuration.ingress.fqdn" -o tsv 2>/dev/null | tr -d '\r') || true
+          BACKEND_FQDN=$(az containerapp show --name aimall-backend --resource-group "$BACKEND_RG" --query "properties.configuration.ingress.fqdn" -o tsv 2>/dev/null | tr -d '\r') || true
           if [ -n "$BACKEND_FQDN" ]; then
             echo "aimall-backend live FQDN: https://$BACKEND_FQDN"
             az containerapp update \
