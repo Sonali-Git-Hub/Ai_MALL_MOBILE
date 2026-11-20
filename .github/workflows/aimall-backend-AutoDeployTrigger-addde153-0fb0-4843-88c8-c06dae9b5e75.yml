@@ -87,3 +87,12 @@ jobs:
             --name aimall-backend \
             --resource-group UWO-Connect \
             --image "$IMAGE"
+
+          BACKEND_FQDN=$(az containerapp show --name aimall-backend --resource-group UWO-Connect --query "properties.configuration.ingress.fqdn" -o tsv 2>/dev/null | tr -d '\r') || true
+          if [ -n "$BACKEND_FQDN" ]; then
+            echo "aimall-backend live FQDN: https://$BACKEND_FQDN"
+            az containerapp update \
+              --name aimall \
+              --resource-group UWO-rg \
+              --set-env-vars "BACKEND_UPSTREAM=https://$BACKEND_FQDN" 2>/dev/null || true
+          fi

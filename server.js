@@ -52,6 +52,10 @@ app.use((req, res, next) => {
 });
 
 // Middleware
+const cleanFrontendHost = process.env.FRONTEND_URL
+  ? process.env.FRONTEND_URL.replace(/^https?:\/\//, '').replace(/\/+$/, '')
+  : null;
+
 const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost:5174", // AISA dev port
@@ -60,17 +64,23 @@ const allowedOrigins = [
   "https://www.aimall24.com",
   "https://aisa24.com",    // AISA prod — for SSO handoffs
   "https://www.aisa24.com",
+  "https://uwo24.com",
+  "https://www.uwo24.com",
   "http://localhost:8081",
-  process.env.FRONTEND_URL ? `https://${process.env.FRONTEND_URL}` : null,
-  process.env.FRONTEND_URL ? `https://www.${process.env.FRONTEND_URL}` : null,
+  cleanFrontendHost ? `https://${cleanFrontendHost}` : null,
+  cleanFrontendHost ? `https://www.${cleanFrontendHost}` : null,
 ].filter(Boolean);
 
 console.log("📡 Allowed CORS Origins:", allowedOrigins);
 
 app.use(cors({
   origin: (origin, callback) => {
-    // If no origin (e.g., server-to-server or mobile app) or origin is in list
-    if (!origin || allowedOrigins.some(ao => origin.startsWith(ao))) {
+    // If no origin (e.g., server-to-server or mobile app), allowed origin, or Azure Container Apps domain
+    if (
+      !origin ||
+      allowedOrigins.some(ao => origin.startsWith(ao)) ||
+      /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.[a-z0-9-]+\.azurecontainerapps\.io$/i.test(origin)
+    ) {
       callback(null, true);
     } else {
       console.warn(`Blocked origin by CORS: ${origin}`);
