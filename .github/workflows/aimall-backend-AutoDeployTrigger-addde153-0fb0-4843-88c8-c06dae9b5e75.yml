@@ -97,8 +97,6 @@ jobs:
           az containerapp update \
             --name aimall-backend \
             --resource-group "$BACKEND_RG" \
-            --cpu 0.5 \
-            --memory 1.0Gi \
             --image "$IMAGE"
 
           BACKEND_FQDN=$(az containerapp show --name aimall-backend --resource-group "$BACKEND_RG" --query "properties.configuration.ingress.fqdn" -o tsv 2>/dev/null | tr -d '\r') || true
