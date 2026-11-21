@@ -7,6 +7,7 @@ import {
   getSignedGcsReadUrl,
   uploadBufferToGcs
 } from '../config/gcs.js';
+import { uploadToCloudinary } from './cloudinary.service.js';
 import AppError from '../utils/AppError.js';
 
 export const DEFAULT_AGENT_AVATAR_URL = '/logo/Logo.png';
@@ -148,20 +149,34 @@ export const uploadAgentAvatar = async ({ file, vendorId, agentId }) => {
     filename
   ].join('/');
 
-  await uploadBufferToGcs(storagePath, optimizedBuffer, {
-    contentType: 'image/webp',
-    cacheControl: 'public, max-age=31536000, immutable',
-    metadata: {
-      originalName: file.originalname || '',
-      optimizedBy: 'sharp',
-      width: '256',
-      height: '256'
-    }
-  });
+  try {
+    await uploadBufferToGcs(storagePath, optimizedBuffer, {
+      contentType: 'image/webp',
+      cacheControl: 'public, max-age=31536000, immutable',
+      metadata: {
+        originalName: file.originalname || '',
+        optimizedBy: 'sharp',
+        width: '256',
+        height: '256'
+      }
+    });
 
-  return {
-    url: buildCanonicalGcsUrl(storagePath),
-    storagePath,
-    uploadedAt: new Date()
-  };
+    return {
+      url: buildCanonicalGcsUrl(storagePath),
+      storagePath,
+      uploadedAt: new Date()
+    };
+  } catch (gcsErr) {
+    console.warn(`⚠️ [AvatarService] GCS upload unavailable (${gcsErr.message}), falling back to Cloudinary...`);
+    const cloudResult = await uploadToCloudinary(optimizedBuffer, {
+      folder: `aimall_agents/${sanitizePathPart(vendorId)}/${sanitizePathPart(agentId)}`,
+      resource_type: 'image',
+      format: 'webp'
+    });
+    return {
+      url: cloudResult.secure_url,
+      storagePath: '',
+      uploadedAt: new Date()
+    };
+  }
 };

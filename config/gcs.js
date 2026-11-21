@@ -36,31 +36,41 @@ const impersonatedServiceAccountEmail =
   process.env.GCS_SIGNING_SERVICE_ACCOUNT_EMAIL ||
   '';
 
-let gcsAuthClient;
+let gcsAuthClient = null;
+let gcsAuthUnavailable = false;
 
 const createGcsAuthClient = async () => {
-  const sourceAuth = new GoogleAuth({
-    projectId,
-    scopes: storageScopes,
-    ...(serviceAccount ? { credentials: serviceAccount } : {})
-  });
-  const sourceClient = await sourceAuth.getClient();
-
-  if (!impersonatedServiceAccountEmail) {
-    return sourceClient;
+  if (gcsAuthUnavailable) {
+    throw new AppError('Google Cloud credentials are not configured in this environment', 503);
   }
 
-  const sourceCredentials = await sourceAuth.getCredentials().catch(() => ({}));
-  if (sourceCredentials?.client_email === impersonatedServiceAccountEmail) {
-    return sourceClient;
-  }
+  try {
+    const sourceAuth = new GoogleAuth({
+      projectId,
+      scopes: storageScopes,
+      ...(serviceAccount ? { credentials: serviceAccount } : {})
+    });
+    const sourceClient = await sourceAuth.getClient();
 
-  return new Impersonated({
-    sourceClient,
-    targetPrincipal: impersonatedServiceAccountEmail,
-    targetScopes: storageScopes,
-    lifetime: 3600
-  });
+    if (!impersonatedServiceAccountEmail) {
+      return sourceClient;
+    }
+
+    const sourceCredentials = await sourceAuth.getCredentials().catch(() => ({}));
+    if (sourceCredentials?.client_email === impersonatedServiceAccountEmail) {
+      return sourceClient;
+    }
+
+    return new Impersonated({
+      sourceClient,
+      targetPrincipal: impersonatedServiceAccountEmail,
+      targetScopes: storageScopes,
+      lifetime: 3600
+    });
+  } catch (err) {
+    gcsAuthUnavailable = true;
+    throw err;
+  }
 };
 
 const createStorageClient = async () => {
@@ -80,14 +90,33 @@ const createStorageClient = async () => {
   });
 };
 
-const storage = await createStorageClient();
+let storage = null;
+const hasGcpRuntimeOrExplicitKey = Boolean(
+  serviceAccount ||
+  process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+  process.env.K_SERVICE ||
+  process.env.GAE_SERVICE
+);
+
+if (hasGcpRuntimeOrExplicitKey) {
+  try {
+    storage = await createStorageClient();
+  } catch (err) {
+    console.warn(`⚠️ [GCS] Google Cloud credentials unavailable (${err.message}). GCS signed URLs disabled; falling back to direct/Cloudinary URLs.`);
+  }
+} else {
+  gcsAuthUnavailable = true;
+  console.warn('⚠️ [GCS] Running outside GCP without GOOGLE_CLOUD_KEY_JSON / GOOGLE_APPLICATION_CREDENTIALS. GCS signed URLs disabled; falling back to direct/Cloudinary URLs.');
+}
 
 export const gcsBucketName = process.env.GCS_BUCKET_NAME;
 export const gcsPublicBaseUrl = process.env.GCS_PUBLIC_BASE_URL;
-export const gcsSignedUrlsEnabled = parseBoolean(
-  process.env.GCS_SIGNED_URL_ENABLED,
-  Boolean(impersonatedServiceAccountEmail)
-);
+export const gcsSignedUrlsEnabled =
+  Boolean(storage) &&
+  parseBoolean(
+    process.env.GCS_SIGNED_URL_ENABLED,
+    Boolean(impersonatedServiceAccountEmail)
+  );
 export const gcsSignedUrlTtlSeconds = Math.min(
   parsePositiveInteger(process.env.GCS_SIGNED_URL_TTL_SECONDS, 3600),
   604800
@@ -95,6 +124,9 @@ export const gcsSignedUrlTtlSeconds = Math.min(
 export const gcsImpersonatedServiceAccountEmail = impersonatedServiceAccountEmail;
 
 export const getGcsBucket = () => {
+  if (!storage) {
+    throw new AppError('Google Cloud Storage client is not initialized', 503);
+  }
   if (!gcsBucketName) {
     throw new AppError('GCS_BUCKET_NAME is not configured', 500);
   }
