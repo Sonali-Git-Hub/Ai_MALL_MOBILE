@@ -151,9 +151,10 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
       <View style={styles.bottomStack}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() =>
-            handleActionAlert('Notifications', 'No new notifications right now.')
-          }
+          onPress={() => {
+            navigation.navigate('notifications');
+            navigation.closeDrawer();
+          }}
         >
           <LinearGradient
             colors={['#8F44FD', '#7C3AED']}
@@ -170,9 +171,10 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() =>
-            handleActionAlert('Profile', 'Signed in as Sonali.')
-          }
+          onPress={() => {
+            navigation.navigate('profile');
+            navigation.closeDrawer();
+          }}
         >
           <LinearGradient
             colors={['#EB4899', '#A855F7', '#7C3AED']}
@@ -190,9 +192,10 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() =>
-            handleActionAlert('Help & FAQ', 'AI MALL™ Assistant Help Center.')
-          }
+          onPress={() => {
+            navigation.navigate('help');
+            navigation.closeDrawer();
+          }}
         >
           <LinearGradient
             colors={['#8F44FD', '#7C3AED']}

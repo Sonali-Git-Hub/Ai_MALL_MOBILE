@@ -44,6 +44,27 @@ export default function RootLayout() {
               title: 'AI MALL Marketplace',
             }}
           />
+          <Drawer.Screen
+            name="notifications"
+            options={{
+              drawerLabel: 'Notifications',
+              title: 'AI Mall Notifications',
+            }}
+          />
+          <Drawer.Screen
+            name="help"
+            options={{
+              drawerLabel: 'Help & Support',
+              title: 'Help & Support',
+            }}
+          />
+          <Drawer.Screen
+            name="profile"
+            options={{
+              drawerLabel: 'Profile',
+              title: 'Profile & Settings',
+            }}
+          />
         </Drawer>
       </SafeAreaProvider>
     </GestureHandlerRootView>

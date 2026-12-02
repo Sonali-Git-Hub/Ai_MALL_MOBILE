@@ -1,0 +1,361 @@
+import React, { useMemo, useState } from 'react';
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+
+type NotificationCategory = 'All' | 'Alerts' | 'Agents' | 'Marketplace' | 'System';
+
+interface NotificationItem {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  category: Exclude<NotificationCategory, 'All'>;
+  read: boolean;
+  icon: keyof typeof Ionicons.glyphMap;
+  iconBg: string;
+  iconColor: string;
+}
+
+const FILTERS: NotificationCategory[] = [
+  'All',
+  'Alerts',
+  'Agents',
+  'Marketplace',
+  'System',
+];
+
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: '1',
+    title: 'Welcome to AI Mall™',
+    body: 'Explore autonomous AI Agents and marketplace tools for your workflow.',
+    time: 'Just now',
+    category: 'System',
+    read: false,
+    icon: 'sparkles-outline',
+    iconBg: '#DCFCE7',
+    iconColor: '#10B981',
+  },
+  {
+    id: '2',
+    title: 'AI Agents Marketplace Live',
+    body: 'New AI Legal, Social Agent, and Financial Forecaster agents are now available to try.',
+    time: '1h ago',
+    category: 'Marketplace',
+    read: false,
+    icon: 'bag-outline',
+    iconBg: '#E0E7FF',
+    iconColor: '#3B82F6',
+  },
+  {
+    id: '3',
+    title: 'Workspace Active',
+    body: 'Your AI Mall workspace is fully connected and ready for automated execution.',
+    time: '2h ago',
+    category: 'Alerts',
+    read: false,
+    icon: 'warning-outline',
+    iconBg: '#FEF3C7',
+    iconColor: '#F59E0B',
+  },
+  {
+    id: '4',
+    title: 'Autonomous Multi-Agent Collaboration',
+    body: 'You can now assign background pipelines directly to specialized agents.',
+    time: 'Yesterday',
+    category: 'Agents',
+    read: true,
+    icon: 'hardware-chip-outline',
+    iconBg: '#F3E8FF',
+    iconColor: '#9333EA',
+  },
+];
+
+/**
+ * AI Mall Notifications screen with category filters, unread indicators,
+ * mark-all-read action, and per-item deletion.
+ */
+export default function NotificationsScreen() {
+  const [selectedFilter, setSelectedFilter] =
+    useState<NotificationCategory>('All');
+  const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+
+  const filteredItems = useMemo(() => {
+    if (selectedFilter === 'All') return items;
+    return items.filter((item) => item.category === selectedFilter);
+  }, [items, selectedFilter]);
+
+  const handleMarkAllRead = () => {
+    setItems((prev) => prev.map((item) => ({ ...item, read: true })));
+  };
+
+  const handleMarkOneRead = (id: string) => {
+    setItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, read: true } : item))
+    );
+  };
+
+  const handleDelete = (id: string) => {
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      {/* Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.headerBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="arrow-back" size={22} color="#111827" />
+        </TouchableOpacity>
+
+        <Text style={styles.headerTitle}>AI Mall Notifications</Text>
+
+        <TouchableOpacity
+          onPress={handleMarkAllRead}
+          style={styles.headerBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Mark all notifications as read"
+        >
+          <Ionicons name="checkmark-done-outline" size={22} color="#6366F1" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Filter Pills */}
+      <View style={styles.filterContainer}>
+        <FlatList
+          data={FILTERS}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyExtractor={(item) => item}
+          contentContainerStyle={styles.filterRow}
+          renderItem={({ item }) => {
+            const active = selectedFilter === item;
+            return (
+              <TouchableOpacity
+                onPress={() => setSelectedFilter(item)}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    active && styles.filterTextActive,
+                  ]}
+                >
+                  {item}
+                </Text>
+              </TouchableOpacity>
+            );
+          }}
+        />
+      </View>
+
+      {/* Notifications List */}
+      <FlatList
+        data={filteredItems}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Ionicons
+              name="notifications-off-outline"
+              size={36}
+              color="#9CA3AF"
+            />
+            <Text style={styles.emptyTitle}>No notifications</Text>
+            <Text style={styles.emptySub}>
+              You are all caught up in {selectedFilter}.
+            </Text>
+          </View>
+        }
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            activeOpacity={0.88}
+            onPress={() => handleMarkOneRead(item.id)}
+            style={[styles.card, !item.read && styles.cardUnread]}
+          >
+            <View style={[styles.iconBox, { backgroundColor: item.iconBg }]}>
+              <Ionicons name={item.icon} size={20} color={item.iconColor} />
+            </View>
+
+            <View style={styles.cardBody}>
+              <View style={styles.cardTopRow}>
+                <Text style={styles.cardTitle} numberOfLines={1}>
+                  {item.title}
+                </Text>
+                {!item.read && <View style={styles.unreadDot} />}
+              </View>
+
+              <Text style={styles.cardDesc} numberOfLines={2}>
+                {item.body}
+              </Text>
+
+              <View style={styles.cardFooter}>
+                <Text style={styles.cardTime}>{item.time}</Text>
+                <TouchableOpacity
+                  onPress={() => handleDelete(item.id)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${item.title}`}
+                >
+                  <Ionicons name="trash-outline" size={17} color="#E11D48" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </TouchableOpacity>
+        )}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#FAF9FF',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  headerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  filterContainer: {
+    paddingBottom: 8,
+  },
+  filterRow: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  filterPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#EFEAFE',
+  },
+  filterPillActive: {
+    backgroundColor: '#6D4AFF',
+  },
+  filterText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4B4466',
+  },
+  filterTextActive: {
+    color: '#FFFFFF',
+  },
+  listContent: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 24,
+    gap: 12,
+  },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.12)',
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  cardUnread: {
+    backgroundColor: '#F5F3FF',
+    borderColor: 'rgba(124, 58, 237, 0.18)',
+  },
+  iconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  cardBody: {
+    flex: 1,
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  cardTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#6D4AFF',
+  },
+  cardDesc: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#4B5563',
+    marginTop: 4,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+  },
+  cardTime: {
+    fontSize: 12,
+    color: '#6B7280',
+  },
+  emptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 64,
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#374151',
+  },
+  emptySub: {
+    fontSize: 13,
+    color: '#6B7280',
+  },
+});
+

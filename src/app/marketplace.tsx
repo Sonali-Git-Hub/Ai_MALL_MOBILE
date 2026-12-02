@@ -1,42 +1,38 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { AppHeader } from '../components/AppHeader';
 import {
-  COLORS,
   MARKETPLACE_AGENTS,
+  MARKETPLACE_CATEGORIES,
   MarketplaceAgent,
+  MarketplaceCategory,
 } from '../constants/theme';
 
-const CATEGORIES = ['All', 'Writing', 'Business', 'Design', 'Coding'] as const;
-
 /**
- * AI Mall Marketplace screen with search, category filters, and agent cards
- * that launch directly into the Chat screen.
+ * Ai Mall Marketplace screen matching the hero banner, neural protocol search,
+ * 8 category pills, and 2-column agent card grid with Preview and Deploy actions.
  */
 export default function MarketplaceScreen() {
-  const { width } = useWindowDimensions();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] =
-    useState<(typeof CATEGORIES)[number]>('All');
-
-  const numColumns = width >= 640 ? 2 : 1;
+    useState<MarketplaceCategory>('ALL CATEGORY');
 
   const filteredAgents = useMemo(() => {
     return MARKETPLACE_AGENTS.filter((agent) => {
       const matchesCategory =
-        selectedCategory === 'All' || agent.category === selectedCategory;
+        selectedCategory === 'ALL CATEGORY' ||
+        agent.category === selectedCategory;
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -47,187 +43,286 @@ export default function MarketplaceScreen() {
     });
   }, [searchQuery, selectedCategory]);
 
-  const handleOpenInChat = (agent: MarketplaceAgent) => {
+  const handleDeploy = (agent: MarketplaceAgent) => {
     router.navigate({
       pathname: '/',
       params: { initialPrompt: agent.prompt },
     });
   };
 
+  const handlePreview = (agent: MarketplaceAgent) => {
+    Alert.alert(agent.name, `${agent.description}\n\nCategory: ${agent.category}`);
+  };
+
   return (
-    <LinearGradient
-      colors={[COLORS.bgTop, COLORS.bgMid, COLORS.bgBottom]}
-      locations={[0, 0.55, 1]}
-      style={styles.gradient}
-    >
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <AppHeader />
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      {/* Top Header */}
+      <View style={styles.header}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={22} color="#0F172A" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Ai Mall Marketplace</Text>
+        <View style={styles.headerSpacer} />
+      </View>
 
-        <View style={styles.topSection}>
-          <Text style={styles.pageTitle}>AI Marketplace</Text>
-          <Text style={styles.pageSubtitle}>
-            Discover specialized AI agents & tools
-          </Text>
+      <FlatList
+        data={filteredAgents}
+        numColumns={2}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        columnWrapperStyle={styles.columnGap}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          <View style={styles.headerContent}>
+            {/* Discover Ai Agents Hero Card */}
+            <LinearGradient
+              colors={['#7C3AED', '#5B46F6', '#4F46E5']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.heroCard}
+            >
+              <Text style={styles.heroTitle}>Discover Ai Agents</Text>
+              <Text style={styles.heroEyebrow}>
+                PREMIUM NEURAL ARCHITECTURE
+              </Text>
+              <Text style={styles.heroDesc}>
+                Discover and deploy advanced neural agents to automate your
+                digital workflow.
+              </Text>
+            </LinearGradient>
 
-          <View style={styles.searchBox}>
-            <Ionicons name="search-outline" size={18} color={COLORS.textSubtle} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search AI agents..."
-              placeholderTextColor={COLORS.textSubtle}
-              style={styles.searchInput}
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <Ionicons name="close-circle" size={18} color={COLORS.textSubtle} />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <FlatList
-            data={CATEGORIES}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyExtractor={(item) => item}
-            contentContainerStyle={styles.categoryRow}
-            renderItem={({ item }) => {
-              const active = selectedCategory === item;
-              return (
-                <TouchableOpacity
-                  onPress={() => setSelectedCategory(item)}
-                  style={[styles.categoryChip, active && styles.categoryChipActive]}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.categoryText,
-                      active && styles.categoryTextActive,
-                    ]}
-                  >
-                    {item}
-                  </Text>
+            {/* Search Bar */}
+            <View style={styles.searchBox}>
+              <Ionicons name="search-outline" size={18} color="#94A3B8" />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search neural protocols..."
+                placeholderTextColor="#94A3B8"
+                style={styles.searchInput}
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery('')}>
+                  <Ionicons name="close-circle" size={18} color="#94A3B8" />
                 </TouchableOpacity>
-              );
-            }}
-          />
-        </View>
-
-        <FlatList
-          key={`grid-${numColumns}`}
-          data={filteredAgents}
-          numColumns={numColumns}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          columnWrapperStyle={numColumns > 1 ? styles.columnGap : undefined}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>No matching AI agents found.</Text>
+              )}
             </View>
-          }
-          renderItem={({ item }) => (
-            <View style={[styles.card, numColumns > 1 && styles.cardGrid]}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardIconWrap}>
+
+            {/* Category Filter Pills */}
+            <FlatList
+              data={MARKETPLACE_CATEGORIES}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyExtractor={(item) => item}
+              contentContainerStyle={styles.categoryRow}
+              renderItem={({ item }) => {
+                const active = selectedCategory === item;
+                return (
+                  <TouchableOpacity
+                    onPress={() => setSelectedCategory(item)}
+                    style={[
+                      styles.categoryChip,
+                      active && styles.categoryChipActive,
+                    ]}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.categoryText,
+                        active && styles.categoryTextActive,
+                      ]}
+                    >
+                      {item}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }}
+            />
+          </View>
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>No matching neural agents found.</Text>
+          </View>
+        }
+        renderItem={({ item }) => (
+          <View style={styles.card}>
+            {/* Agent Logo / Monogram */}
+            <View style={styles.logoShadowWrap}>
+              <View
+                style={[styles.logoBox, { backgroundColor: item.badgeBg }]}
+              >
+                {item.monogram ? (
+                  <Text
+                    style={[styles.monogramText, { color: item.badgeColor }]}
+                  >
+                    {item.monogram}
+                  </Text>
+                ) : (
                   <Ionicons
                     name={item.icon as keyof typeof Ionicons.glyphMap}
-                    size={22}
-                    color={COLORS.primary}
+                    size={26}
+                    color={item.badgeColor}
                   />
-                </View>
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{item.category}</Text>
-                </View>
+                )}
               </View>
+            </View>
 
-              <Text style={styles.cardTitle}>{item.name}</Text>
-              <Text style={styles.cardDesc}>{item.description}</Text>
+            <Text style={styles.cardTitle} numberOfLines={1}>
+              {item.name}
+            </Text>
+
+            <Text style={styles.cardDesc} numberOfLines={2}>
+              {item.description}
+            </Text>
+
+            <View style={styles.categoryTag}>
+              <Text style={styles.categoryTagText} numberOfLines={1}>
+                {item.category}
+              </Text>
+            </View>
+
+            <View style={styles.cardActions}>
+              <TouchableOpacity
+                onPress={() => handlePreview(item)}
+                style={styles.eyeBtn}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`Preview ${item.name}`}
+              >
+                <Ionicons name="eye-outline" size={16} color="#7C3AED" />
+              </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.openBtn}
-                onPress={() => handleOpenInChat(item)}
+                onPress={() => handleDeploy(item)}
+                style={styles.deployBtn}
                 activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Deploy ${item.name}`}
               >
-                <Ionicons
-                  name="chatbubble-ellipses-outline"
-                  size={16}
-                  color={COLORS.white}
-                />
-                <Text style={styles.openBtnText}>Open in Chat</Text>
+                <Ionicons name="play" size={11} color="#FFFFFF" />
+                <Text style={styles.deployText}>Deploy</Text>
               </TouchableOpacity>
             </View>
-          )}
-        />
-      </SafeAreaView>
-    </LinearGradient>
+          </View>
+        )}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: {
-    flex: 1,
-  },
   safeArea: {
     flex: 1,
+    backgroundColor: '#FAF9FF',
   },
-  topSection: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  pageTitle: {
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  headerSpacer: {
+    width: 36,
+  },
+  headerContent: {
+    paddingBottom: 8,
+  },
+  heroCard: {
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 14,
+    shadowColor: '#5B46F6',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  heroTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: COLORS.textDark,
+    color: '#FFFFFF',
   },
-  pageSubtitle: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    marginTop: 2,
-    marginBottom: 14,
+  heroEyebrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.85)',
+    letterSpacing: 1.4,
+    marginTop: 4,
+  },
+  heroDesc: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: 'rgba(255, 255, 255, 0.92)',
+    marginTop: 10,
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.white,
-    borderRadius: 16,
-    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingHorizontal: 14,
     height: 46,
     gap: 8,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: '#E5E7EB',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
-    color: COLORS.textDark,
+    fontSize: 14,
+    color: '#0F172A',
   },
   categoryRow: {
-    paddingVertical: 12,
+    paddingVertical: 14,
     gap: 8,
   },
   categoryChip: {
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: COLORS.suggestionBg,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: COLORS.suggestionBorder,
+    borderColor: '#E2E8F0',
   },
   categoryChipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
+    backgroundColor: '#7C3AED',
+    borderColor: '#7C3AED',
   },
   categoryText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.primaryText,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#334155',
+    letterSpacing: 0.3,
   },
   categoryTextActive: {
-    color: COLORS.white,
+    color: '#FFFFFF',
   },
   listContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingBottom: 24,
     gap: 12,
   },
@@ -235,69 +330,97 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
-    padding: 16,
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 14,
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    shadowColor: '#3B2FA3',
+    borderColor: 'rgba(148, 163, 184, 0.2)',
+    shadowColor: '#4F46E5',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.06,
-    shadowRadius: 8,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  logoShadowWrap: {
+    padding: 5,
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
     elevation: 2,
-  },
-  cardGrid: {
-    flex: 1,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     marginBottom: 10,
   },
-  cardIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: COLORS.pillBg,
+  logoBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badge: {
-    backgroundColor: COLORS.pillBg,
+  monogramText: {
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  cardTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  cardDesc: {
+    fontSize: 11,
+    lineHeight: 15,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 5,
+    minHeight: 30,
+  },
+  categoryTag: {
+    marginTop: 8,
+    backgroundColor: '#F3EEFF',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  badgeText: {
-    fontSize: 11,
+  categoryTagText: {
+    fontSize: 9,
     fontWeight: '700',
-    color: COLORS.primary,
+    color: '#7C3AED',
+    letterSpacing: 0.4,
   },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.textDark,
+  cardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    width: '100%',
   },
-  cardDesc: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    marginTop: 4,
-    marginBottom: 14,
-    lineHeight: 18,
+  eyeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F3EEFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  openBtn: {
+  deployBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 10,
-    borderRadius: 12,
+    gap: 5,
+    backgroundColor: '#7C3AED',
+    height: 32,
+    borderRadius: 999,
   },
-  openBtnText: {
-    color: COLORS.white,
-    fontSize: 13,
+  deployText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '700',
   },
   emptyBox: {
@@ -306,7 +429,6 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-    color: COLORS.textMuted,
+    color: '#64748B',
   },
 });
-
