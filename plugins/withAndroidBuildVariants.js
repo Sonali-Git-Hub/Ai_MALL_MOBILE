@@ -9,11 +9,12 @@ function withAndroidBuildVariants(config) {
   return withAppBuildGradle(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
 
-    // Ensure React plugin knows only developmentDebug is debuggable (preview/production bundle JS)
-    if (!contents.includes('debuggableVariants = ["developmentDebug"]')) {
+    // Ensure Gradle bundles JS and assets into all variants (including developmentDebug)
+    // so every APK launches the app standalone without requiring `npx expo start`.
+    if (!contents.includes('debuggableVariants = []')) {
       contents = contents.replace(
         /(\s*autolinkLibrariesWithApp\(\))/,
-        `\n    debuggableVariants = ["developmentDebug"]$1`
+        `\n    debuggableVariants = []$1`
       );
     }
 
