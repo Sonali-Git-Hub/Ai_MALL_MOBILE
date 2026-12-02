@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useAuth } from '../context/AuthContext';
 
 interface DeviceSession {
   id: string;
@@ -31,8 +32,9 @@ const INITIAL_SESSIONS: DeviceSession[] = [
  * chat history toggle, and active device session management.
  */
 export default function ProfileScreen() {
-  const [name, setName] = useState('Sonali');
-  const [email, setEmail] = useState('sonalii661133@gmail.com');
+  const { user, updateLocalUser } = useAuth();
+  const [name, setName] = useState(user?.name || 'Sonali');
+  const [email, setEmail] = useState(user?.email || 'sonalii661133@gmail.com');
   const [saveHistory, setSaveHistory] = useState(true);
   const [sessions, setSessions] = useState<DeviceSession[]>(INITIAL_SESSIONS);
 
@@ -51,8 +53,11 @@ export default function ProfileScreen() {
       Alert.alert('Invalid Input', 'Name and email cannot be empty.');
       return;
     }
-    setName(draftName.trim());
-    setEmail(draftEmail.trim());
+    const nextName = draftName.trim();
+    const nextEmail = draftEmail.trim();
+    setName(nextName);
+    setEmail(nextEmail);
+    updateLocalUser({ name: nextName, email: nextEmail });
     setEditVisible(false);
   };
 
@@ -241,6 +246,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 28,

@@ -9,6 +9,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '../context/AuthContext';
 
 interface CustomDrawerProps {
   state: {
@@ -48,8 +49,11 @@ const NAV_ITEMS: NavItemConfig[] = [
 export function CustomDrawerContent(props: CustomDrawerProps) {
   const { state, navigation } = props;
   const insets = useSafeAreaInsets();
+  const { user, logout } = useAuth();
   const activeRouteName = state.routes[state.index]?.name;
   const [brandMode, setBrandMode] = useState<'AISA' | 'AI MALL™'>('AI MALL™');
+  const displayName = user?.name || 'Sonali';
+  const avatarLetter = displayName.charAt(0).toUpperCase();
 
   const handleActionAlert = (title: string, message: string) => {
     Alert.alert(title, message);
@@ -183,9 +187,11 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
             style={styles.bottomGradientCard}
           >
             <View style={styles.profileAvatar}>
-              <Text style={styles.profileAvatarText}>S</Text>
+              <Text style={styles.profileAvatarText}>{avatarLetter}</Text>
             </View>
-            <Text style={styles.profileName}>Sonali</Text>
+            <Text style={styles.profileName} numberOfLines={1}>
+              {displayName}
+            </Text>
             <View style={styles.statusDot} />
           </LinearGradient>
         </TouchableOpacity>
@@ -213,9 +219,11 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
         <TouchableOpacity
           style={styles.logoutCard}
           activeOpacity={0.82}
-          onPress={() =>
-            handleActionAlert('Log Out', 'Are you sure you want to log out?')
-          }
+          onPress={() => {
+            logout();
+            navigation.closeDrawer();
+            navigation.navigate('login');
+          }}
         >
           <Ionicons name="log-out-outline" size={17} color="#EF4444" />
           <Text style={styles.logoutText}>LOG OUT</Text>

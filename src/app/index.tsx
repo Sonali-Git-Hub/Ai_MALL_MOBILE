@@ -19,6 +19,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { AppHeader } from '../components/AppHeader';
 import { AiMallLogo } from '../components/AiMallLogo';
 import { COLORS, SUGGESTIONS } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
+import { sendChatMessage } from '../services/aiMallApi';
 
 interface ChatMessage {
   id: string;
@@ -27,13 +29,15 @@ interface ChatMessage {
 }
 
 /**
- * Main AI Mall Chat screen matching the welcome state and interactive chat flow.
+ * Main AI Mall Chat screen wired to live POST /chat endpoint.
  */
 export default function ChatScreen() {
   const { width } = useWindowDimensions();
+  const { user } = useAuth();
   const params = useLocalSearchParams<{ initialPrompt?: string }>();
   const [inputText, setInputText] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sending, setSending] = useState(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
   const isCompact = width < 360;
@@ -45,9 +49,9 @@ export default function ChatScreen() {
     }
   }, [params.initialPrompt]);
 
-  const sendMessage = (overrideText?: string) => {
+  const sendMessage = async (overrideText?: string) => {
     const trimmed = (overrideText ?? inputText).trim();
-    if (!trimmed) return;
+    if (!trimmed || sending) return;
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
@@ -55,15 +59,40 @@ export default function ChatScreen() {
       text: trimmed,
     };
 
-    const replyMsg: ChatMessage = {
-      id: `ai-${Date.now() + 1}`,
-      role: 'assistant',
-      text: `AISA here! I received your request: "${trimmed}". Connect your backend API to stream live responses here.`,
-    };
-
-    setMessages((prev) => [...prev, userMsg, replyMsg]);
+    const history = messages.map((m) => ({ role: m.role, content: m.text }));
+    setMessages((prev) => [...prev, userMsg]);
     if (!overrideText) {
       setInputText('');
+    }
+    setSending(true);
+
+    try {
+      const replyText = await sendChatMessage({
+        content: trimmed,
+        message: trimmed,
+        history,
+      });
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now() + 1}`,
+          role: 'assistant',
+          text: replyText,
+        },
+      ]);
+    } catch (err) {
+      const errText =
+        err instanceof Error ? err.message : 'Unable to reach AI service.';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-err-${Date.now() + 1}`,
+          role: 'assistant',
+          text: `Error: ${errText}`,
+        },
+      ]);
+    } finally {
+      setSending(false);
     }
   };
 
@@ -89,7 +118,7 @@ export default function ChatScreen() {
       style={styles.gradient}
     >
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <AppHeader />
+        <AppHeader userName={`HI! ${(user?.name || 'SONALI').toUpperCase()}`} />
 
         <View style={styles.subHeader}>
           <TouchableOpacity

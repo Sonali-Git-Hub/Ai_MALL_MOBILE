@@ -273,6 +273,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   listContent: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 24,

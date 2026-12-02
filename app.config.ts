@@ -15,19 +15,19 @@ const ENV_SETTINGS: Record<
   development: {
     nameSuffix: ' (Dev)',
     bundleSuffix: '.dev',
-    defaultApiUrl: 'https://dev-api.aimall.app',
+    defaultApiUrl: 'https://aimall24.com/api',
     enableDebugLogs: true,
   },
   preview: {
     nameSuffix: ' (Preview)',
     bundleSuffix: '.preview',
-    defaultApiUrl: 'https://staging-api.aimall.app',
+    defaultApiUrl: 'https://aimall24.com/api',
     enableDebugLogs: true,
   },
   production: {
     nameSuffix: '',
     bundleSuffix: '',
-    defaultApiUrl: 'https://api.aimall.app',
+    defaultApiUrl: 'https://aimall24.com/api',
     enableDebugLogs: false,
   },
 };
@@ -76,9 +76,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       appEnv,
       apiBaseUrl,
+      assetBaseUrl: process.env.ASSET_BASE_URL || 'https://aimall24.com',
       enableDebugLogs: envCfg.enableDebugLogs,
       buildNumber,
     },
-    plugins: [...(baseExpo.plugins || []), './plugins/withAndroidBuildVariants'],
+    plugins: [
+      ...(baseExpo.plugins || []),
+      'expo-web-browser',
+      './plugins/withAndroidBuildVariants',
+    ],
   };
 };

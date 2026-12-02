@@ -1,0 +1,814 @@
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { AiMallLogo } from '../components/AiMallLogo';
+import { useAuth } from '../context/AuthContext';
+import { useGoogleAuth } from '../hooks/useGoogleAuth';
+
+type GenderOption = 'Male' | 'Female' | 'Other';
+
+const ROLE_OPTIONS = [
+  'Student',
+  'Developer / Engineer',
+  'Founder / Entrepreneur',
+  'Designer / Creative',
+  'Sales & Marketing',
+  'Business & Finance',
+  'Researcher',
+  'Other',
+];
+
+/**
+ * Secure AI Onboarding (Create Account) screen matching the frosted card layout,
+ * gender selector, role picker modal, password validation hint, and SSO options.
+ */
+export default function SignupScreen() {
+  const { signup } = useAuth();
+  const { signInWithGoogle, googleLoading } = useGoogleAuth();
+  const [fullName, setFullName] = useState('');
+  const [gender, setGender] = useState<GenderOption>('Male');
+  const [role, setRole] = useState('');
+  const [roleModalVisible, setRoleModalVisible] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleCreateAccount = async () => {
+    if (!fullName.trim() || !email.trim() || !password.trim()) {
+      Alert.alert(
+        'Missing Fields',
+        'Please fill in your full name, email address, and password.'
+      );
+      return;
+    }
+    if (!agreed) {
+      Alert.alert(
+        'Terms Required',
+        'Please agree to the Terms of Service, Privacy Policy & Cookie Policy.'
+      );
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await signup({
+        name: fullName.trim(),
+        email: email.trim(),
+        password,
+        gender,
+        role: role || undefined,
+      });
+      router.replace('/');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Signup failed.';
+      Alert.alert('Signup Error', msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSso = (provider: string) => {
+    if (provider === 'Google') {
+      signInWithGoogle();
+      return;
+    }
+    Alert.alert(`${provider} Sign-Up`, `Connecting to ${provider}...`);
+  };
+
+  return (
+    <LinearGradient
+      colors={['#D5EAFA', '#CFE5F8', '#D7EBF9']}
+      style={styles.outerBg}
+    >
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <LinearGradient
+              colors={['#FCF2FC', '#F4EEFF', '#EEF2FF']}
+              locations={[0, 0.5, 1]}
+              style={styles.card}
+            >
+              <View style={styles.decorCircle} />
+
+              <AiMallLogo size={44} />
+
+              <View style={styles.badgePill}>
+                <View style={styles.greenDot} />
+                <Text style={styles.badgeText}>SECURE AI ONBOARDING</Text>
+              </View>
+
+              <Text style={styles.title}>CREATE ACCOUNT</Text>
+              <Text style={styles.subtitle}>Join Aisa Community</Text>
+
+              {/* Full Name */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>FULL NAME</Text>
+                <View style={styles.inputBox}>
+                  <View style={[styles.iconBox, { backgroundColor: '#EFF6FF' }]}>
+                    <Ionicons name="person-outline" size={16} color="#3B82F6" />
+                  </View>
+                  <TextInput
+                    value={fullName}
+                    onChangeText={setFullName}
+                    placeholder="Your Full Name"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.textInput}
+                  />
+                </View>
+              </View>
+
+              {/* Gender */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>GENDER</Text>
+                <View style={styles.genderRow}>
+                  {(
+                    [
+                      { key: 'Male', emoji: '👨' },
+                      { key: 'Female', emoji: '👩' },
+                      { key: 'Other', emoji: '✨' },
+                    ] as const
+                  ).map((item) => {
+                    const selected = gender === item.key;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        onPress={() => setGender(item.key)}
+                        style={[
+                          styles.genderPill,
+                          selected && styles.genderPillSelected,
+                        ]}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.genderEmoji}>{item.emoji}</Text>
+                        <Text
+                          style={[
+                            styles.genderLabel,
+                            selected && styles.genderLabelSelected,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.key}
+                        </Text>
+                        {selected && (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={15}
+                            color="#5B46F6"
+                          />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Main Role */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>WHO ARE YOU? (MAIN ROLE)</Text>
+                <TouchableOpacity
+                  onPress={() => setRoleModalVisible(true)}
+                  style={styles.inputBox}
+                  activeOpacity={0.85}
+                >
+                  <View style={[styles.iconBox, { backgroundColor: '#FEF3C7' }]}>
+                    <Ionicons
+                      name="briefcase-outline"
+                      size={16}
+                      color="#D97706"
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.roleText,
+                      !role && styles.rolePlaceholder,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {role || 'Select your role / profession'}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color="#94A3B8" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Email */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>EMAIL ADDRESS</Text>
+                <View style={styles.inputBox}>
+                  <View style={[styles.iconBox, { backgroundColor: '#F3EEFF' }]}>
+                    <Ionicons name="mail-outline" size={16} color="#6366F1" />
+                  </View>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@example.com"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={styles.textInput}
+                  />
+                </View>
+              </View>
+
+              {/* Password */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>PASSWORD</Text>
+                <View style={styles.inputBox}>
+                  <View style={[styles.iconBox, { backgroundColor: '#F3EEFF' }]}>
+                    <Ionicons name="key-outline" size={16} color="#7C3AED" />
+                  </View>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="••••••••"
+                    placeholderTextColor="#94A3B8"
+                    secureTextEntry={!showPassword}
+                    style={styles.textInput}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    style={styles.eyeToggle}
+                  >
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={16}
+                      color="#64748B"
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.hintRow}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={12}
+                    color="#64748B"
+                  />
+                  <Text style={styles.hintText}>
+                    8+ chars with uppercase, number & symbol
+                  </Text>
+                </View>
+              </View>
+
+              {/* Terms Checkbox */}
+              <TouchableOpacity
+                onPress={() => setAgreed((prev) => !prev)}
+                style={styles.termsRow}
+                activeOpacity={0.85}
+              >
+                <View
+                  style={[styles.checkbox, agreed && styles.checkboxChecked]}
+                >
+                  {agreed && (
+                    <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                  )}
+                </View>
+                <Text style={styles.termsText}>
+                  I Agree To The{' '}
+                  <Text style={styles.termsLink}>Terms of Service</Text>,{' '}
+                  <Text style={styles.termsLink}>Privacy Policy</Text> &{' '}
+                  <Text style={styles.termsLink}>Cookie Policy</Text>
+                </Text>
+              </TouchableOpacity>
+
+              {/* Create Account CTA */}
+              <TouchableOpacity
+                onPress={handleCreateAccount}
+                disabled={submitting}
+                activeOpacity={0.88}
+                style={styles.ctaWrap}
+              >
+                <LinearGradient
+                  colors={['#7C3AED', '#5B46F6']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.ctaBtn}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Text style={styles.ctaText}>CREATE ACCOUNT</Text>
+                      <View style={styles.ctaArrowCircle}>
+                        <Ionicons
+                          name="arrow-forward"
+                          size={14}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                    </>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+
+              {/* Divider */}
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>OR CONTINUE WITH</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              {/* SSO Buttons */}
+              <View style={styles.ssoRow}>
+                <TouchableOpacity
+                  onPress={() => handleSso('Google')}
+                  disabled={googleLoading}
+                  style={styles.googleBtn}
+                  activeOpacity={0.82}
+                >
+                  {googleLoading ? (
+                    <ActivityIndicator size="small" color="#EA4335" />
+                  ) : (
+                    <>
+                      <Ionicons name="logo-google" size={15} color="#EA4335" />
+                      <Text style={styles.googleText}>Google</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => handleSso('UWO SSO')}
+                  style={styles.uwoBtn}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.boltCircle}>
+                    <Ionicons name="flash" size={12} color="#EAB308" />
+                  </View>
+                  <Text style={styles.uwoText}>UWO SSO</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Login Link */}
+              <View style={styles.loginRow}>
+                <Text style={styles.loginPrompt}>
+                  ALREADY HAVE AN ACCOUNT??{' '}
+                </Text>
+                <TouchableOpacity onPress={() => router.replace('/login')}>
+                  <Text style={styles.loginLink}>LOG IN</Text>
+                </TouchableOpacity>
+              </View>
+            </LinearGradient>
+
+            {/* Back to Dashboard Pill */}
+            <TouchableOpacity
+              onPress={() => router.replace('/')}
+              style={styles.backDashboardPill}
+              activeOpacity={0.85}
+            >
+              <View style={styles.backCircle}>
+                <Ionicons name="arrow-back" size={14} color="#6366F1" />
+              </View>
+              <Text style={styles.backDashboardText}>BACK TO DASHBOARD</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+
+        {/* Role Picker Modal */}
+        <Modal
+          visible={roleModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRoleModalVisible(false)}
+        >
+          <TouchableOpacity
+            style={styles.modalOverlay}
+            activeOpacity={1}
+            onPress={() => setRoleModalVisible(false)}
+          >
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>Select Your Role</Text>
+              {ROLE_OPTIONS.map((item) => (
+                <TouchableOpacity
+                  key={item}
+                  onPress={() => {
+                    setRole(item);
+                    setRoleModalVisible(false);
+                  }}
+                  style={[
+                    styles.roleOption,
+                    role === item && styles.roleOptionActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.roleOptionText,
+                      role === item && styles.roleOptionTextActive,
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                  {role === item && (
+                    <Ionicons name="checkmark" size={16} color="#6D4AFF" />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </TouchableOpacity>
+        </Modal>
+      </SafeAreaView>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  outerBg: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 18,
+    gap: 18,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 440,
+    borderRadius: 28,
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 20,
+    alignItems: 'center',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+  decorCircle: {
+    position: 'absolute',
+    top: -28,
+    right: -28,
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: 'rgba(196, 181, 253, 0.35)',
+  },
+  badgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(199, 210, 254, 0.7)',
+    marginTop: 8,
+  },
+  greenDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#10B981',
+  },
+  badgeText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#4338CA',
+    letterSpacing: 0.9,
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 10,
+    letterSpacing: 0.4,
+  },
+  subtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+    marginBottom: 14,
+  },
+  fieldGroup: {
+    width: '100%',
+    marginBottom: 11,
+  },
+  fieldLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#475569',
+    letterSpacing: 0.6,
+    marginBottom: 5,
+  },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 15,
+    paddingHorizontal: 10,
+    height: 46,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.9)',
+  },
+  iconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#0F172A',
+  },
+  roleText: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#0F172A',
+  },
+  rolePlaceholder: {
+    color: '#94A3B8',
+  },
+  genderRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  genderPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 13,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  genderPillSelected: {
+    borderColor: '#6D4AFF',
+    borderWidth: 1.5,
+    backgroundColor: '#FAF7FF',
+  },
+  genderEmoji: {
+    fontSize: 13,
+  },
+  genderLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  genderLabelSelected: {
+    color: '#5B46F6',
+  },
+  eyeToggle: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 5,
+    marginLeft: 2,
+  },
+  hintText: {
+    fontSize: 10.5,
+    color: '#64748B',
+  },
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    width: '100%',
+    marginTop: 2,
+    marginBottom: 14,
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkboxChecked: {
+    backgroundColor: '#6D4AFF',
+    borderColor: '#6D4AFF',
+  },
+  termsText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#475569',
+  },
+  termsLink: {
+    color: '#6366F1',
+    fontWeight: '700',
+  },
+  ctaWrap: {
+    width: '100%',
+  },
+  ctaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 48,
+    borderRadius: 16,
+    gap: 10,
+  },
+  ctaText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  ctaArrowCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    gap: 10,
+    marginVertical: 14,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  dividerText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.7,
+  },
+  ssoRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+  },
+  googleBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  googleText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  uwoBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+  },
+  boltCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FEF9C3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  uwoText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#6D28D9',
+  },
+  loginRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 14,
+  },
+  loginPrompt: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  loginLink: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#6366F1',
+  },
+  backDashboardPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 999,
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  backCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#EEF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backDashboardText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#334155',
+    letterSpacing: 0.6,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 400,
+    alignSelf: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 18,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 10,
+  },
+  roleOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+  },
+  roleOptionActive: {
+    backgroundColor: '#F3EEFF',
+  },
+  roleOptionText: {
+    fontSize: 14,
+    color: '#334155',
+    fontWeight: '600',
+  },
+  roleOptionTextActive: {
+    color: '#6D4AFF',
+    fontWeight: '700',
+  },
+});
+

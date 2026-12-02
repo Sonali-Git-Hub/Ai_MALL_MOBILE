@@ -260,6 +260,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   scrollContent: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 28,

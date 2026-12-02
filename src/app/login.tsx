@@ -1,0 +1,515 @@
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { AiMallLogo } from '../components/AiMallLogo';
+import { useAuth } from '../context/AuthContext';
+import { useGoogleAuth } from '../hooks/useGoogleAuth';
+
+/**
+ * Secure AI Gateway Login screen wired to POST /auth/login and POST /auth/google.
+ */
+export default function LoginScreen() {
+  const { login } = useAuth();
+  const { signInWithGoogle, googleLoading } = useGoogleAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleLogin = async () => {
+    if (!email.trim() || !password.trim()) {
+      Alert.alert('Missing Credentials', 'Please enter your email and password.');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await login(email.trim(), password);
+      router.replace('/');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Login failed.';
+      Alert.alert('Login Error', msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSso = (provider: string) => {
+    if (provider === 'Google') {
+      signInWithGoogle();
+      return;
+    }
+    Alert.alert(`${provider} Sign-In`, `Connecting to ${provider} authentication...`);
+  };
+
+  return (
+    <LinearGradient
+      colors={['#D5EAFA', '#CFE5F8', '#D7EBF9']}
+      style={styles.outerBg}
+    >
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Main Frosted Card */}
+            <LinearGradient
+              colors={['#FCF2FC', '#F4EEFF', '#EEF2FF']}
+              locations={[0, 0.5, 1]}
+              style={styles.card}
+            >
+              {/* Decorative top-right circle */}
+              <View style={styles.decorCircle} />
+
+              <AiMallLogo size={46} />
+
+              <View style={styles.gatewayPill}>
+                <View style={styles.greenDot} />
+                <Text style={styles.gatewayText}>SECURE AI GATEWAY</Text>
+              </View>
+
+              <Text style={styles.title}>WELCOME BACK</Text>
+              <Text style={styles.subtitle}>Sign in to your account</Text>
+
+              {/* Email Field */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>EMAIL ADDRESS</Text>
+                <View style={styles.inputBox}>
+                  <View style={styles.inputIconBox}>
+                    <Ionicons name="mail-outline" size={16} color="#6366F1" />
+                  </View>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="name@example.com"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={styles.textInput}
+                  />
+                </View>
+              </View>
+
+              {/* Password Field */}
+              <View style={styles.fieldGroup}>
+                <View style={styles.passwordLabelRow}>
+                  <Text style={styles.fieldLabel}>PASSWORD</Text>
+                  <TouchableOpacity
+                    onPress={() => router.push('/reset-password')}
+                  >
+                    <Text style={styles.forgotText}>FORGOT PASSWORD?</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.inputBox}>
+                  <View style={styles.inputIconBox}>
+                    <Ionicons name="key-outline" size={16} color="#7C3AED" />
+                  </View>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Secure Password"
+                    placeholderTextColor="#94A3B8"
+                    secureTextEntry={!showPassword}
+                    style={styles.textInput}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    style={styles.eyeToggle}
+                    accessibilityRole="button"
+                    accessibilityLabel="Toggle password visibility"
+                  >
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={16}
+                      color="#64748B"
+                    />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Log In Button */}
+              <TouchableOpacity
+                onPress={handleLogin}
+                disabled={submitting}
+                activeOpacity={0.88}
+                style={styles.loginBtnWrap}
+              >
+                <LinearGradient
+                  colors={['#7C3AED', '#5B46F6']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.loginBtn}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Text style={styles.loginBtnText}>Log In</Text>
+                      <View style={styles.loginArrowCircle}>
+                        <Ionicons
+                          name="arrow-forward"
+                          size={14}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                    </>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+
+              {/* Divider */}
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>OR CONTINUE WITH</Text>
+                <View style={styles.dividerLine} />
+              </View>
+
+              {/* Social / SSO Buttons */}
+              <View style={styles.ssoRow}>
+                <TouchableOpacity
+                  onPress={() => handleSso('Google')}
+                  disabled={googleLoading}
+                  style={styles.googleBtn}
+                  activeOpacity={0.82}
+                >
+                  {googleLoading ? (
+                    <ActivityIndicator size="small" color="#EA4335" />
+                  ) : (
+                    <>
+                      <Ionicons name="logo-google" size={15} color="#EA4335" />
+                      <Text style={styles.googleText}>Google</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => handleSso('UWO SSO')}
+                  style={styles.uwoBtn}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.boltCircle}>
+                    <Ionicons name="flash" size={12} color="#EAB308" />
+                  </View>
+                  <Text style={styles.uwoText}>UWO SSO</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Signup Link */}
+              <View style={styles.signupRow}>
+                <Text style={styles.signupPrompt}>
+                  DON&apos;T HAVE AN ACCOUNT?{' '}
+                </Text>
+                <TouchableOpacity onPress={() => router.push('/signup')}>
+                  <Text style={styles.signupLink}>Signup</Text>
+                </TouchableOpacity>
+              </View>
+            </LinearGradient>
+
+            {/* Back to Dashboard Pill */}
+            <TouchableOpacity
+              onPress={() => router.replace('/')}
+              style={styles.backDashboardPill}
+              activeOpacity={0.85}
+            >
+              <View style={styles.backCircle}>
+                <Ionicons name="arrow-back" size={14} color="#6366F1" />
+              </View>
+              <Text style={styles.backDashboardText}>BACK TO DASHBOARD</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  outerBg: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 24,
+    gap: 18,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 400,
+    borderRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 22,
+    alignItems: 'center',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+  decorCircle: {
+    position: 'absolute',
+    top: -28,
+    right: -28,
+    width: 118,
+    height: 118,
+    borderRadius: 59,
+    backgroundColor: 'rgba(196, 181, 253, 0.35)',
+  },
+  gatewayPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(199, 210, 254, 0.7)',
+    marginTop: 8,
+  },
+  greenDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#10B981',
+  },
+  gatewayText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#4338CA',
+    letterSpacing: 1,
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 12,
+    letterSpacing: 0.4,
+  },
+  subtitle: {
+    fontSize: 12.5,
+    color: '#64748B',
+    marginTop: 3,
+    marginBottom: 16,
+  },
+  fieldGroup: {
+    width: '100%',
+    marginBottom: 12,
+  },
+  fieldLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#475569',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  passwordLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  forgotText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#6366F1',
+    letterSpacing: 0.4,
+  },
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    height: 48,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(226, 232, 240, 0.9)',
+  },
+  inputIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#F3EEFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#0F172A',
+  },
+  eyeToggle: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loginBtnWrap: {
+    width: '100%',
+    marginTop: 6,
+  },
+  loginBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 48,
+    borderRadius: 16,
+    gap: 10,
+  },
+  loginBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  loginArrowCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    gap: 10,
+    marginVertical: 16,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  dividerText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.7,
+  },
+  ssoRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+  },
+  googleBtn: {
+    flex: 1,
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  googleText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  uwoBtn: {
+    flex: 1,
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+  },
+  boltCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FEF9C3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  uwoText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#6D28D9',
+  },
+  signupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  signupPrompt: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  signupLink: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#6366F1',
+  },
+  backDashboardPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 999,
+    shadowColor: '#4F46E5',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  backCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#EEF2FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backDashboardText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#334155',
+    letterSpacing: 0.6,
+  },
+});
+

@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Drawer } from 'expo-router/drawer';
 import { CustomDrawerContent } from '../components/CustomDrawerContent';
+import { AuthProvider } from '../context/AuthContext';
 
 /**
  * Root layout configuring the responsive Drawer (sidebar) navigator
@@ -17,8 +18,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <Drawer
+        <AuthProvider>
+          <StatusBar style="dark" />
+          <Drawer
           drawerContent={(props) => <CustomDrawerContent {...props} />}
           screenOptions={{
             headerShown: false,
@@ -65,7 +67,32 @@ export default function RootLayout() {
               title: 'Profile & Settings',
             }}
           />
-        </Drawer>
+          <Drawer.Screen
+            name="login"
+            options={{
+              drawerLabel: 'Log In',
+              title: 'AI Mall Login',
+              swipeEnabled: false,
+            }}
+          />
+          <Drawer.Screen
+            name="reset-password"
+            options={{
+              drawerLabel: 'Reset Password',
+              title: 'Reset Password',
+              swipeEnabled: false,
+            }}
+          />
+          <Drawer.Screen
+            name="signup"
+            options={{
+              drawerLabel: 'Create Account',
+              title: 'Create Account',
+              swipeEnabled: false,
+            }}
+          />
+          </Drawer>
+        </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

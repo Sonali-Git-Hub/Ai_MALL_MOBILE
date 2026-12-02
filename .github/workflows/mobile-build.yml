@@ -126,13 +126,13 @@ jobs:
         run: |
           case "${{ needs.prepare.outputs.env_key }}" in
             development)
-              API_URL="${DEV_API_BASE_URL:-https://dev-api.aimall.app}"
+              API_URL="${DEV_API_BASE_URL:-https://aimall24.com/api}"
               ;;
             preview)
-              API_URL="${PREVIEW_API_BASE_URL:-https://staging-api.aimall.app}"
+              API_URL="${PREVIEW_API_BASE_URL:-https://aimall24.com/api}"
               ;;
             production)
-              API_URL="${PROD_API_BASE_URL:-https://api.aimall.app}"
+              API_URL="${PROD_API_BASE_URL:-https://aimall24.com/api}"
               ;;
           esac
           echo "API_BASE_URL=$API_URL" >> "$GITHUB_ENV"
@@ -230,13 +230,13 @@ jobs:
         run: |
           case "${{ needs.prepare.outputs.env_key }}" in
             development)
-              API_URL="${DEV_API_BASE_URL:-https://dev-api.aimall.app}"
+              API_URL="${DEV_API_BASE_URL:-https://aimall24.com/api}"
               ;;
             preview)
-              API_URL="${PREVIEW_API_BASE_URL:-https://staging-api.aimall.app}"
+              API_URL="${PREVIEW_API_BASE_URL:-https://aimall24.com/api}"
               ;;
             production)
-              API_URL="${PROD_API_BASE_URL:-https://api.aimall.app}"
+              API_URL="${PROD_API_BASE_URL:-https://aimall24.com/api}"
               ;;
           esac
           echo "API_BASE_URL=$API_URL" >> "$GITHUB_ENV"

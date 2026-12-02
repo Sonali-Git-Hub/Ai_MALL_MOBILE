@@ -1,57 +1,201 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
+  Image,
+  Linking,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { SvgUri } from 'react-native-svg';
 import { router } from 'expo-router';
 import {
-  MARKETPLACE_AGENTS,
   MARKETPLACE_CATEGORIES,
-  MarketplaceAgent,
   MarketplaceCategory,
 } from '../constants/theme';
+import {
+  buyAgent,
+  getAgents,
+  NormalizedAgent,
+} from '../services/aiMallApi';
+
+const API_CATEGORY_MAP: Record<string, Exclude<MarketplaceCategory, 'ALL CATEGORY'>> = {
+  business: 'BUSINESS OS',
+  'business os': 'BUSINESS OS',
+  'data & intelligence': 'DATA & INTELLIGENCE',
+  'sales & marketing': 'SALES & MARKETING',
+  'hr & finance': 'HR & FINANCE',
+  'design & creative': 'DESIGN & CREATIVE',
+  medical: 'MEDICAL & HEALTH AI',
+  'medical & health ai': 'MEDICAL & HEALTH AI',
+  upcoming: 'SOON',
+  soon: 'SOON',
+};
+
+function mapCategoryLabel(rawCategory?: string): Exclude<MarketplaceCategory, 'ALL CATEGORY'> {
+  if (!rawCategory) return 'BUSINESS OS';
+  const normalized = rawCategory.trim().toLowerCase();
+  return API_CATEGORY_MAP[normalized] || 'BUSINESS OS';
+}
+
+function AgentAvatar({
+  uri,
+  name,
+}: {
+  uri: string | null;
+  name: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!uri || failed) {
+    const initials = name
+      .replace(/[^a-zA-Z0-9 ]/g, '')
+      .trim()
+      .slice(0, 2)
+      .toUpperCase() || 'AI';
+    return (
+      <View style={[styles.logoBox, styles.monogramBox]}>
+        <Text style={styles.monogramText}>{initials}</Text>
+      </View>
+    );
+  }
+
+  if (uri.toLowerCase().endsWith('.svg')) {
+    return (
+      <View style={styles.logoBox}>
+        <SvgUri
+          uri={uri}
+          width={42}
+          height={42}
+          onError={() => setFailed(true)}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.logoBox}>
+      <Image
+        source={{ uri }}
+        style={styles.logoImage}
+        resizeMode="contain"
+        onError={() => setFailed(true)}
+      />
+    </View>
+  );
+}
 
 /**
- * Ai Mall Marketplace screen matching the hero banner, neural protocol search,
- * 8 category pills, and 2-column agent card grid with Preview and Deploy actions.
+ * Ai Mall Marketplace screen connected to live https://aimall24.com/api/agents
+ * with relative/absolute avatar resolution, category filtering, and Deploy/Buy actions.
  */
 export default function MarketplaceScreen() {
+  const { width } = useWindowDimensions();
+  const numColumns = width >= 768 ? 3 : 2;
+
+  const [agents, setAgents] = useState<NormalizedAgent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] =
     useState<MarketplaceCategory>('ALL CATEGORY');
 
+  const fetchAgents = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setErrorMsg(null);
+      const data = await getAgents();
+      setAgents(data);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to load AI Mall agents.';
+      setErrorMsg(message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAgents();
+  }, [fetchAgents]);
+
   const filteredAgents = useMemo(() => {
-    return MARKETPLACE_AGENTS.filter((agent) => {
+    return agents.filter((agent) => {
+      const mappedCategory = mapCategoryLabel(agent.category);
       const matchesCategory =
         selectedCategory === 'ALL CATEGORY' ||
-        agent.category === selectedCategory;
+        mappedCategory === selectedCategory;
+
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
-        agent.name.toLowerCase().includes(q) ||
-        agent.description.toLowerCase().includes(q) ||
-        agent.category.toLowerCase().includes(q);
+        agent.agentName.toLowerCase().includes(q) ||
+        (agent.description || '').toLowerCase().includes(q) ||
+        mappedCategory.toLowerCase().includes(q);
+
       return matchesCategory && matchesSearch;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [agents, searchQuery, selectedCategory]);
 
-  const handleDeploy = (agent: MarketplaceAgent) => {
+  const handleDeploy = async (agent: NormalizedAgent) => {
+    const targetUrl = agent.access?.redirectUrl || agent.url;
+    if (targetUrl && targetUrl.startsWith('http')) {
+      try {
+        await Linking.openURL(targetUrl);
+        return;
+      } catch {
+        // Fallback to Chat screen if URL cannot be opened
+      }
+    }
+
     router.navigate({
       pathname: '/',
-      params: { initialPrompt: agent.prompt },
+      params: {
+        initialPrompt: `Act as ${agent.agentName}: ${agent.description || ''}`,
+      },
     });
   };
 
-  const handlePreview = (agent: MarketplaceAgent) => {
-    Alert.alert(agent.name, `${agent.description}\n\nCategory: ${agent.category}`);
+  const handleBuy = async (agent: NormalizedAgent) => {
+    try {
+      await buyAgent({ agentId: agent.id || agent._id });
+      Alert.alert('Subscribed', `${agent.agentName} has been added to your agents.`);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Please log in to subscribe to this agent.';
+      Alert.alert('Action Notice', msg);
+    }
+  };
+
+  const handlePreview = (agent: NormalizedAgent) => {
+    const mappedCategory = mapCategoryLabel(agent.category);
+    const pricingLabel = agent.pricing?.type || 'Free';
+    Alert.alert(
+      agent.agentName,
+      `${agent.description || 'Specialized AI agent.'}\n\nCategory: ${mappedCategory}\nPricing: ${pricingLabel}`,
+      [
+        { text: 'Close', style: 'cancel' },
+        { text: 'Get / Subscribe', onPress: () => handleBuy(agent) },
+        { text: 'Deploy', onPress: () => handleDeploy(agent) },
+      ]
+    );
   };
 
   return (
@@ -72,15 +216,22 @@ export default function MarketplaceScreen() {
       </View>
 
       <FlatList
+        key={`marketplace-cols-${numColumns}`}
         data={filteredAgents}
-        numColumns={2}
-        keyExtractor={(item) => item.id}
+        numColumns={numColumns}
+        keyExtractor={(item) => item.id || item._id}
         contentContainerStyle={styles.listContent}
         columnWrapperStyle={styles.columnGap}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchAgents(true)}
+            tintColor="#7C3AED"
+          />
+        }
         ListHeaderComponent={
           <View style={styles.headerContent}>
-            {/* Discover Ai Agents Hero Card */}
             <LinearGradient
               colors={['#7C3AED', '#5B46F6', '#4F46E5']}
               start={{ x: 0, y: 0 }}
@@ -97,7 +248,6 @@ export default function MarketplaceScreen() {
               </Text>
             </LinearGradient>
 
-            {/* Search Bar */}
             <View style={styles.searchBox}>
               <Ionicons name="search-outline" size={18} color="#94A3B8" />
               <TextInput
@@ -114,7 +264,6 @@ export default function MarketplaceScreen() {
               )}
             </View>
 
-            {/* Category Filter Pills */}
             <FlatList
               data={MARKETPLACE_CATEGORIES}
               horizontal
@@ -144,74 +293,80 @@ export default function MarketplaceScreen() {
                 );
               }}
             />
+
+            {errorMsg && (
+              <TouchableOpacity
+                onPress={() => fetchAgents()}
+                style={styles.errorBanner}
+              >
+                <Text style={styles.errorText}>
+                  {errorMsg} — Tap to retry
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>No matching neural agents found.</Text>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            {/* Agent Logo / Monogram */}
-            <View style={styles.logoShadowWrap}>
-              <View
-                style={[styles.logoBox, { backgroundColor: item.badgeBg }]}
-              >
-                {item.monogram ? (
-                  <Text
-                    style={[styles.monogramText, { color: item.badgeColor }]}
-                  >
-                    {item.monogram}
-                  </Text>
-                ) : (
-                  <Ionicons
-                    name={item.icon as keyof typeof Ionicons.glyphMap}
-                    size={26}
-                    color={item.badgeColor}
-                  />
-                )}
-              </View>
+          loading ? (
+            <View style={styles.emptyBox}>
+              <ActivityIndicator size="large" color="#7C3AED" />
+              <Text style={styles.loadingText}>Loading AI Mall agents...</Text>
             </View>
-
-            <Text style={styles.cardTitle} numberOfLines={1}>
-              {item.name}
-            </Text>
-
-            <Text style={styles.cardDesc} numberOfLines={2}>
-              {item.description}
-            </Text>
-
-            <View style={styles.categoryTag}>
-              <Text style={styles.categoryTagText} numberOfLines={1}>
-                {item.category}
+          ) : (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>
+                No matching neural agents found.
               </Text>
             </View>
+          )
+        }
+        renderItem={({ item }) => {
+          const categoryLabel = mapCategoryLabel(item.category);
+          return (
+            <View style={styles.card}>
+              <View style={styles.logoShadowWrap}>
+                <AgentAvatar uri={item.resolvedAvatar} name={item.agentName} />
+              </View>
 
-            <View style={styles.cardActions}>
-              <TouchableOpacity
-                onPress={() => handlePreview(item)}
-                style={styles.eyeBtn}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={`Preview ${item.name}`}
-              >
-                <Ionicons name="eye-outline" size={16} color="#7C3AED" />
-              </TouchableOpacity>
+              <Text style={styles.cardTitle} numberOfLines={1}>
+                {item.agentName}
+              </Text>
 
-              <TouchableOpacity
-                onPress={() => handleDeploy(item)}
-                style={styles.deployBtn}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel={`Deploy ${item.name}`}
-              >
-                <Ionicons name="play" size={11} color="#FFFFFF" />
-                <Text style={styles.deployText}>Deploy</Text>
-              </TouchableOpacity>
+              <Text style={styles.cardDesc} numberOfLines={2}>
+                {item.description || 'Intelligent AI agent for your workflow.'}
+              </Text>
+
+              <View style={styles.categoryTag}>
+                <Text style={styles.categoryTagText} numberOfLines={1}>
+                  {categoryLabel}
+                </Text>
+              </View>
+
+              <View style={styles.cardActions}>
+                <TouchableOpacity
+                  onPress={() => handlePreview(item)}
+                  style={styles.eyeBtn}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Preview ${item.agentName}`}
+                >
+                  <Ionicons name="eye-outline" size={16} color="#7C3AED" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => handleDeploy(item)}
+                  style={styles.deployBtn}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Deploy ${item.agentName}`}
+                >
+                  <Ionicons name="play" size={11} color="#FFFFFF" />
+                  <Text style={styles.deployText}>Deploy</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        )}
+          );
+        }}
       />
     </SafeAreaView>
   );
@@ -321,6 +476,19 @@ const styles = StyleSheet.create({
   categoryTextActive: {
     color: '#FFFFFF',
   },
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+  },
+  errorText: {
+    color: '#B91C1C',
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   listContent: {
     paddingHorizontal: 14,
     paddingBottom: 24,
@@ -360,10 +528,20 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+    backgroundColor: '#F8FAFC',
+  },
+  logoImage: {
+    width: 42,
+    height: 42,
+  },
+  monogramBox: {
+    backgroundColor: '#6366F1',
   },
   monogramText: {
     fontSize: 17,
     fontWeight: '700',
+    color: '#FFFFFF',
     letterSpacing: 0.5,
   },
   cardTitle: {
@@ -424,8 +602,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   emptyBox: {
-    paddingVertical: 40,
+    paddingVertical: 44,
     alignItems: 'center',
+    gap: 10,
+  },
+  loadingText: {
+    fontSize: 13,
+    color: '#64748B',
   },
   emptyText: {
     fontSize: 14,
