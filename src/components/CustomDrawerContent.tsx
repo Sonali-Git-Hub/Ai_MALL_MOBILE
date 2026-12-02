@@ -1,14 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Alert,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { COLORS } from '../constants/theme';
-import { AiMallLogo } from './AiMallLogo';
 
 interface CustomDrawerProps {
   state: {
@@ -24,38 +24,41 @@ interface CustomDrawerProps {
 interface NavItemConfig {
   routeName: string;
   label: string;
-  subtitle: string;
-  activeIcon: keyof typeof Ionicons.glyphMap;
-  inactiveIcon: keyof typeof Ionicons.glyphMap;
+  icon: keyof typeof Ionicons.glyphMap;
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
   {
     routeName: 'index',
-    label: 'Chat',
-    subtitle: 'AI Mall Assistant',
-    activeIcon: 'chatbubble-ellipses',
-    inactiveIcon: 'chatbubble-ellipses-outline',
+    label: 'CHAT',
+    icon: 'chatbox-outline',
   },
   {
     routeName: 'marketplace',
-    label: 'Marketplace',
-    subtitle: 'Explore AI Agents',
-    activeIcon: 'storefront',
-    inactiveIcon: 'storefront-outline',
+    label: 'MARKETPLACE',
+    icon: 'bag-outline',
   },
 ];
 
 /**
- * Custom sidebar drawer containing Chat and Marketplace navigation buttons.
+ * Custom sidebar drawer matching the AI MALL™ icy-blue/lavender design
+ * with top AISA / AI MALL™ switcher, CHAT & MARKETPLACE buttons,
+ * and bottom NOTIFICATIONS, Profile, HELP & FAQ, and LOG OUT actions.
  */
 export function CustomDrawerContent(props: CustomDrawerProps) {
   const { state, navigation } = props;
   const insets = useSafeAreaInsets();
   const activeRouteName = state.routes[state.index]?.name;
+  const [brandMode, setBrandMode] = useState<'AISA' | 'AI MALL™'>('AI MALL™');
+
+  const handleActionAlert = (title: string, message: string) => {
+    Alert.alert(title, message);
+  };
 
   return (
-    <View
+    <LinearGradient
+      colors={['#E3F1FE', '#E6EEFE', '#E5F0FD']}
+      locations={[0, 0.55, 1]}
       style={[
         styles.container,
         {
@@ -64,223 +67,315 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
         },
       ]}
     >
-      <View style={styles.brandRow}>
-        <View style={styles.brandLeft}>
-          <AiMallLogo size={34} />
-          <View>
-            <Text style={styles.brandTitle}>AI MALL™</Text>
-            <Text style={styles.brandSub}>Your AI Workspace</Text>
-          </View>
-        </View>
+      {/* Top Brand + Segmented Switcher */}
+      <View style={styles.topRow}>
+        <Text style={styles.brandTitle} numberOfLines={1}>
+          AI MALL<Text style={styles.brandTm}>™</Text>
+        </Text>
 
-        <TouchableOpacity
-          onPress={() => navigation.closeDrawer()}
-          style={styles.closeBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityRole="button"
-          accessibilityLabel="Close sidebar"
-        >
-          <Ionicons name="close" size={22} color={COLORS.textMuted} />
-        </TouchableOpacity>
+        <View style={styles.switcherTrack}>
+          <TouchableOpacity
+            onPress={() => setBrandMode('AISA')}
+            style={[
+              styles.switcherBtn,
+              brandMode === 'AISA' && styles.switcherBtnActive,
+            ]}
+            activeOpacity={0.85}
+          >
+            <Text
+              style={[
+                styles.switcherText,
+                brandMode === 'AISA' && styles.switcherTextActive,
+              ]}
+            >
+              AISA
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setBrandMode('AI MALL™')}
+            style={[
+              styles.switcherBtn,
+              brandMode === 'AI MALL™' && styles.switcherBtnActive,
+            ]}
+            activeOpacity={0.85}
+          >
+            <Text
+              style={[
+                styles.switcherText,
+                brandMode === 'AI MALL™' && styles.switcherTextActive,
+              ]}
+            >
+              AI MALL™
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <View style={styles.divider} />
-
-      <Text style={styles.sectionLabel}>MENU</Text>
-
+      {/* Main Navigation Buttons: CHAT & MARKETPLACE */}
       <View style={styles.navList}>
         {NAV_ITEMS.map((item) => {
           const isActive = activeRouteName === item.routeName;
           return (
             <TouchableOpacity
               key={item.routeName}
-              style={[styles.navItem, isActive && styles.navItemActive]}
+              style={[
+                styles.navCard,
+                isActive ? styles.navCardActive : styles.navCardInactive,
+              ]}
               onPress={() => {
                 navigation.navigate(item.routeName);
                 navigation.closeDrawer();
               }}
-              activeOpacity={0.75}
+              activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityState={{ selected: isActive }}
             >
-              <View
+              <View style={styles.navIconBadge}>
+                <Ionicons name={item.icon} size={17} color="#FFFFFF" />
+              </View>
+              <Text
                 style={[
-                  styles.iconWrap,
-                  isActive ? styles.iconWrapActive : styles.iconWrapInactive,
+                  styles.navLabel,
+                  isActive ? styles.navLabelActive : styles.navLabelInactive,
                 ]}
               >
-                <Ionicons
-                  name={isActive ? item.activeIcon : item.inactiveIcon}
-                  size={20}
-                  color={isActive ? COLORS.white : COLORS.primary}
-                />
-              </View>
-
-              <View style={styles.navTextWrap}>
-                <Text
-                  style={[styles.navLabel, isActive && styles.navLabelActive]}
-                >
-                  {item.label}
-                </Text>
-                <Text style={styles.navSubtitle}>{item.subtitle}</Text>
-              </View>
-
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={isActive ? COLORS.primary : COLORS.textSubtle}
-              />
+                {item.label}
+              </Text>
             </TouchableOpacity>
           );
         })}
       </View>
 
-      <View style={styles.footer}>
-        <View style={styles.userCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>S</Text>
-          </View>
-          <View style={styles.userInfo}>
-            <Text style={styles.userName}>Sonali</Text>
-            <Text style={styles.userStatus}>AI Mall Member</Text>
-          </View>
-        </View>
+      {/* Bottom Action Stack */}
+      <View style={styles.bottomStack}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            handleActionAlert('Notifications', 'No new notifications right now.')
+          }
+        >
+          <LinearGradient
+            colors={['#8F44FD', '#7C3AED']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.bottomGradientCard}
+          >
+            <View style={styles.bottomIconBox}>
+              <Ionicons name="notifications-outline" size={16} color="#FFFFFF" />
+            </View>
+            <Text style={styles.bottomDarkLabel}>NOTIFICATIONS</Text>
+          </LinearGradient>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            handleActionAlert('Profile', 'Signed in as Sonali.')
+          }
+        >
+          <LinearGradient
+            colors={['#EB4899', '#A855F7', '#7C3AED']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.bottomGradientCard}
+          >
+            <View style={styles.profileAvatar}>
+              <Text style={styles.profileAvatarText}>S</Text>
+            </View>
+            <Text style={styles.profileName}>Sonali</Text>
+            <View style={styles.statusDot} />
+          </LinearGradient>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() =>
+            handleActionAlert('Help & FAQ', 'AI MALL™ Assistant Help Center.')
+          }
+        >
+          <LinearGradient
+            colors={['#8F44FD', '#7C3AED']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.bottomGradientCard}
+          >
+            <View style={styles.bottomIconBox}>
+              <Ionicons name="help-circle-outline" size={17} color="#FFFFFF" />
+            </View>
+            <Text style={styles.bottomDarkLabel}>HELP & FAQ</Text>
+          </LinearGradient>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.logoutCard}
+          activeOpacity={0.82}
+          onPress={() =>
+            handleActionAlert('Log Out', 'Are you sure you want to log out?')
+          }
+        >
+          <Ionicons name="log-out-outline" size={17} color="#EF4444" />
+          <Text style={styles.logoutText}>LOG OUT</Text>
+        </TouchableOpacity>
       </View>
-    </View>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.drawerBg,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
-  brandRow: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  brandLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    marginBottom: 20,
+    gap: 8,
   },
   brandTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
-    color: COLORS.primary,
-    letterSpacing: 0.4,
+    color: '#0F172A',
+    letterSpacing: 0.3,
   },
-  brandSub: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-  },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.pillBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.borderLight,
-    marginBottom: 18,
-  },
-  sectionLabel: {
+  brandTm: {
     fontSize: 11,
+    fontWeight: '800',
+  },
+  switcherTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3F6FA',
+    borderRadius: 999,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  switcherBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  switcherBtnActive: {
+    backgroundColor: '#8B3DFF',
+  },
+  switcherText: {
+    fontSize: 10,
     fontWeight: '700',
-    color: COLORS.textSubtle,
-    letterSpacing: 1.1,
-    marginBottom: 10,
-    paddingHorizontal: 6,
+    color: '#64748B',
+    letterSpacing: 0.3,
+  },
+  switcherTextActive: {
+    color: '#FFFFFF',
   },
   navList: {
     gap: 10,
   },
-  navItem: {
+  navCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 12,
-    borderRadius: 16,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderRadius: 14,
     gap: 12,
+    borderWidth: 1,
   },
-  navItemActive: {
-    backgroundColor: COLORS.drawerActiveBg,
-    borderColor: COLORS.suggestionBorder,
+  navCardActive: {
+    backgroundColor: '#F0EBFF',
+    borderColor: '#D9CCFF',
   },
-  iconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  navCardInactive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: 'rgba(203, 213, 225, 0.6)',
+  },
+  navIconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: '#8B3DFF',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconWrapActive: {
-    backgroundColor: COLORS.primary,
-  },
-  iconWrapInactive: {
-    backgroundColor: COLORS.pillBg,
-  },
-  navTextWrap: {
-    flex: 1,
   },
   navLabel: {
-    fontSize: 16,
+    fontSize: 12,
     fontWeight: '700',
-    color: COLORS.textDark,
+    letterSpacing: 0.5,
   },
   navLabelActive: {
-    color: COLORS.primaryDark,
+    color: '#6D28D9',
   },
-  navSubtitle: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    marginTop: 1,
+  navLabelInactive: {
+    color: '#475569',
   },
-  footer: {
+  bottomStack: {
     marginTop: 'auto',
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
+    gap: 10,
   },
-  userCard: {
+  bottomGradientCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 14,
     gap: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
   },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.primary,
+  bottomIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: {
-    color: COLORS.white,
-    fontWeight: '700',
-    fontSize: 16,
-  },
-  userInfo: {
-    flex: 1,
-  },
-  userName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.textDark,
-  },
-  userStatus: {
+  bottomDarkLabel: {
     fontSize: 12,
-    color: COLORS.textMuted,
+    fontWeight: '800',
+    color: '#1E1B4B',
+    letterSpacing: 0.5,
+  },
+  profileAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#E9D5FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileAvatarText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#6D28D9',
+  },
+  profileName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1E1B4B',
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(30, 27, 75, 0.35)',
+    marginRight: 4,
+  },
+  logoutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FFFBFB',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingVertical: 11,
+    borderRadius: 14,
+  },
+  logoutText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#EF4444',
+    letterSpacing: 0.5,
   },
 });

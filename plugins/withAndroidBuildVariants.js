@@ -9,12 +9,12 @@ function withAndroidBuildVariants(config) {
   return withAppBuildGradle(config, (modConfig) => {
     let contents = modConfig.modResults.contents;
 
-    // Ensure Gradle bundles JS and assets into all variants (including developmentDebug)
-    // so every APK launches the app standalone without requiring `npx expo start`.
-    if (!contents.includes('debuggableVariants = []')) {
+    // Enable Metro live-reload for developmentDebug while bundling JS & assets
+    // inside previewRelease and productionRelease standalone builds.
+    if (!contents.includes('debuggableVariants = ["developmentDebug"]')) {
       contents = contents.replace(
         /(\s*autolinkLibrariesWithApp\(\))/,
-        `\n    debuggableVariants = []$1`
+        `\n    debuggableVariants = ["developmentDebug"]$1`
       );
     }
 
