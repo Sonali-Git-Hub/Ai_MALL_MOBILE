@@ -1,0 +1,391 @@
+name: Mobile Multi-Environment Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Select target build environment'
+        required: true
+        type: choice
+        default: 'Development'
+        options:
+          - Development
+          - Preview
+          - Production
+      platform:
+        description: 'Select target mobile platform'
+        required: true
+        type: choice
+        default: 'Android'
+        options:
+          - Android
+          - iOS
+          - Both
+
+concurrency:
+  group: mobile-build-${{ github.ref }}-${{ github.event.inputs.environment }}-${{ github.event.inputs.platform }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Build Metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app_version: ${{ steps.meta.outputs.app_version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      env_key: ${{ steps.meta.outputs.env_key }}
+      env_upper: ${{ steps.meta.outputs.env_upper }}
+      run_android: ${{ steps.meta.outputs.run_android }}
+      run_ios: ${{ steps.meta.outputs.run_ios }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract app version and resolve build matrix
+        id: meta
+        run: |
+          APP_VERSION=$(node -p "require('./app.json').expo.version")
+          BUILD_NUMBER="${{ github.run_number }}"
+
+          RAW_ENV="${{ github.event.inputs.environment }}"
+          case "$RAW_ENV" in
+            Development)
+              ENV_KEY="development"
+              ENV_UPPER="DEVELOPMENT"
+              ;;
+            Preview)
+              ENV_KEY="preview"
+              ENV_UPPER="PREVIEW"
+              ;;
+            Production)
+              ENV_KEY="production"
+              ENV_UPPER="PRODUCTION"
+              ;;
+            *)
+              echo "::error::Unsupported environment: $RAW_ENV"
+              exit 1
+              ;;
+          esac
+
+          RAW_PLATFORM="${{ github.event.inputs.platform }}"
+          RUN_ANDROID="false"
+          RUN_IOS="false"
+          if [[ "$RAW_PLATFORM" == "Android" || "$RAW_PLATFORM" == "Both" ]]; then
+            RUN_ANDROID="true"
+          fi
+          if [[ "$RAW_PLATFORM" == "iOS" || "$RAW_PLATFORM" == "Both" ]]; then
+            RUN_IOS="true"
+          fi
+
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "env_key=$ENV_KEY" >> "$GITHUB_OUTPUT"
+          echo "env_upper=$ENV_UPPER" >> "$GITHUB_OUTPUT"
+          echo "run_android=$RUN_ANDROID" >> "$GITHUB_OUTPUT"
+          echo "run_ios=$RUN_IOS" >> "$GITHUB_OUTPUT"
+
+          echo "Resolved Version=$APP_VERSION Build=$BUILD_NUMBER Env=$ENV_KEY Android=$RUN_ANDROID iOS=$RUN_IOS"
+
+  build-android:
+    name: Android (${{ github.event.inputs.environment }})
+    needs: prepare
+    if: needs.prepare.outputs.run_android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_ENV: ${{ needs.prepare.outputs.env_key }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      DEV_API_BASE_URL: ${{ secrets.DEV_API_BASE_URL }}
+      PREVIEW_API_BASE_URL: ${{ secrets.PREVIEW_API_BASE_URL }}
+      PROD_API_BASE_URL: ${{ secrets.PROD_API_BASE_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install JavaScript dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Resolve environment API URL
+        id: api_env
+        run: |
+          case "${{ needs.prepare.outputs.env_key }}" in
+            development)
+              API_URL="${DEV_API_BASE_URL:-https://dev-api.aimall.app}"
+              ;;
+            preview)
+              API_URL="${PREVIEW_API_BASE_URL:-https://staging-api.aimall.app}"
+              ;;
+            production)
+              API_URL="${PROD_API_BASE_URL:-https://api.aimall.app}"
+              ;;
+          esac
+          echo "API_BASE_URL=$API_URL" >> "$GITHUB_ENV"
+
+      - name: Generate Android native project (Expo Prebuild)
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Decode Android release keystore (Production)
+        if: needs.prepare.outputs.env_key == 'production'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret. Production builds require a release signing keystore."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          echo "ANDROID_KEYSTORE_PATH=release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build Android APK / AAB with Gradle
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+
+          case "${{ needs.prepare.outputs.env_key }}" in
+            development)
+              ./gradlew assembleDevelopmentDebug --no-daemon
+              ;;
+            preview)
+              ./gradlew assemblePreviewRelease --no-daemon
+              ;;
+            production)
+              if [[ -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+                echo "::error::Missing Android signing credentials (ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+                exit 1
+              fi
+              ./gradlew assembleProductionRelease bundleProductionRelease \
+                -PMYAPP_UPLOAD_STORE_FILE=release.keystore \
+                -PMYAPP_UPLOAD_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD" \
+                -PMYAPP_UPLOAD_KEY_ALIAS="$ANDROID_KEY_ALIAS" \
+                -PMYAPP_UPLOAD_KEY_PASSWORD="$ANDROID_KEY_PASSWORD" \
+                -Pandroid.enableMinifyInReleaseBuilds=true \
+                -Pandroid.enableShrinkResourcesInReleaseBuilds=true \
+                --no-daemon
+              ;;
+          esac
+
+      - name: Cleanup keystore file
+        if: always() && needs.prepare.outputs.env_key == 'production'
+        run: rm -f android/app/release.keystore
+
+      - name: Upload Android Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-MALL-ANDROID-${{ needs.prepare.outputs.env_upper }}
+          if-no-files-found: error
+          path: |
+            android/app/build/outputs/apk/development/debug/*.apk
+            android/app/build/outputs/apk/preview/release/*.apk
+            android/app/build/outputs/apk/production/release/*.apk
+            android/app/build/outputs/bundle/productionRelease/*.aab
+
+  build-ios:
+    name: iOS (${{ github.event.inputs.environment }})
+    needs: prepare
+    if: needs.prepare.outputs.run_ios == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      APP_ENV: ${{ needs.prepare.outputs.env_key }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      DEV_API_BASE_URL: ${{ secrets.DEV_API_BASE_URL }}
+      PREVIEW_API_BASE_URL: ${{ secrets.PREVIEW_API_BASE_URL }}
+      PROD_API_BASE_URL: ${{ secrets.PROD_API_BASE_URL }}
+    outputs:
+      ipa_generated: ${{ steps.ios_build.outputs.ipa_generated }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install JavaScript dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Resolve environment API URL
+        run: |
+          case "${{ needs.prepare.outputs.env_key }}" in
+            development)
+              API_URL="${DEV_API_BASE_URL:-https://dev-api.aimall.app}"
+              ;;
+            preview)
+              API_URL="${PREVIEW_API_BASE_URL:-https://staging-api.aimall.app}"
+              ;;
+            production)
+              API_URL="${PROD_API_BASE_URL:-https://api.aimall.app}"
+              ;;
+          esac
+          echo "API_BASE_URL=$API_URL" >> "$GITHUB_ENV"
+
+      - name: Generate iOS native project (Expo Prebuild)
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ios/Pods
+          key: ${{ runner.os }}-pods-${{ hashFiles('ios/Podfile.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          pod install --repo-update
+
+      - name: Build iOS Archive and IPA
+        id: ios_build
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cd ios
+          WORKSPACE=$(find . -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+
+          if [[ "${{ needs.prepare.outputs.env_key }}" == "development" ]]; then
+            CONFIGURATION="Debug"
+            EXPORT_METHOD="development"
+          elif [[ "${{ needs.prepare.outputs.env_key }}" == "preview" ]]; then
+            CONFIGURATION="Release"
+            EXPORT_METHOD="ad-hoc"
+          else
+            CONFIGURATION="Release"
+            EXPORT_METHOD="app-store-connect"
+          fi
+
+          if [[ -n "$IOS_CERTIFICATE_BASE64" && -n "$IOS_CERTIFICATE_PASSWORD" && -n "$IOS_PROVISIONING_PROFILE_BASE64" && -n "$APPLE_TEAM_ID" ]]; then
+            KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+            KEYCHAIN_PASSWORD=$(openssl rand -base64 24)
+
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+            echo "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            PROFILE_PATH="$HOME/Library/MobileDevice/Provisioning Profiles/build.mobileprovision"
+            echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+
+            xcodebuild -workspace "$WORKSPACE" \
+              -scheme "$SCHEME" \
+              -configuration "$CONFIGURATION" \
+              -sdk iphoneos \
+              -archivePath "$RUNNER_TEMP/AIMall.xcarchive" \
+              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+              archive
+
+            cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>$EXPORT_METHOD</string>
+            <key>teamID</key>
+            <string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+          </dict>
+          </plist>
+          EOF
+
+            mkdir -p "$RUNNER_TEMP/ipa-output"
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/AIMall.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+              -exportPath "$RUNNER_TEMP/ipa-output"
+
+            echo "ipa_generated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Apple signing secrets (IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, IOS_PROVISIONING_PROFILE_BASE64, APPLE_TEAM_ID) are not configured. Running unsigned iOS build verification without IPA export."
+            xcodebuild -workspace "$WORKSPACE" \
+              -scheme "$SCHEME" \
+              -configuration "$CONFIGURATION" \
+              -sdk iphonesimulator \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+            echo "ipa_generated=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cleanup iOS signing keychain and credentials
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$HOME/Library/MobileDevice/Provisioning Profiles/build.mobileprovision"
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+
+      - name: Upload iOS IPA Artifact
+        if: steps.ios_build.outputs.ipa_generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-MALL-IOS-${{ needs.prepare.outputs.env_upper }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/ipa-output/*.ipa
+
+  build-summary:
+    name: Build Summary & Report
+    needs: [prepare, build-android, build-ios]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate GitHub Actions Summary
+        run: |
+          {
+            echo "## Mobile Multi-Environment Build Report"
+            echo ""
+            echo "- **Platform:** ${{ github.event.inputs.platform }}"
+            echo "- **Environment:** ${{ github.event.inputs.environment }} (\`${{ needs.prepare.outputs.env_key }}\`)"
+            echo "- **Application Version:** \`${{ needs.prepare.outputs.app_version }}\`"
+            echo "- **Build Number:** \`${{ needs.prepare.outputs.build_number }}\`"
+            echo "- **Android Job Status:** \`${{ needs.build-android.result }}\`"
+            if [[ "${{ needs.prepare.outputs.run_android }}" == "true" && "${{ needs.build-android.result }}" == "success" ]]; then
+              echo "- **Android Artifact:** \`AI-MALL-ANDROID-${{ needs.prepare.outputs.env_upper }}\`"
+            fi
+            echo "- **iOS Job Status:** \`${{ needs.build-ios.result }}\`"
+            if [[ "${{ needs.prepare.outputs.run_ios }}" == "true" && "${{ needs.build-ios.outputs.ipa_generated }}" == "true" ]]; then
+              echo "- **iOS Artifact:** \`AI-MALL-IOS-${{ needs.prepare.outputs.env_upper }}\`"
+            elif [[ "${{ needs.prepare.outputs.run_ios }}" == "true" && "${{ needs.build-ios.result }}" == "success" ]]; then
+              echo "- **iOS Artifact:** Unsigned simulator build verified (configure Apple signing secrets to export \`.ipa\`)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "${{ needs.prepare.outputs.run_android }}" == "true" && "${{ needs.build-android.result }}" != "success" ]]; then
+            echo "::error::Android build failed with status: ${{ needs.build-android.result }}"
+            exit 1
+          fi
+
+          if [[ "${{ needs.prepare.outputs.run_ios }}" == "true" && "${{ needs.build-ios.result }}" != "success" ]]; then
+            echo "::error::iOS build failed with status: ${{ needs.build-ios.result }}"
+            exit 1
+          fi
+

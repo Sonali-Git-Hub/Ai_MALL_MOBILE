@@ -1,0 +1,84 @@
+import { ExpoConfig, ConfigContext } from 'expo/config';
+import baseConfig from './app.json';
+
+type AppEnv = 'development' | 'preview' | 'production';
+
+const ENV_SETTINGS: Record<
+  AppEnv,
+  {
+    nameSuffix: string;
+    bundleSuffix: string;
+    defaultApiUrl: string;
+    enableDebugLogs: boolean;
+  }
+> = {
+  development: {
+    nameSuffix: ' (Dev)',
+    bundleSuffix: '.dev',
+    defaultApiUrl: 'https://dev-api.aimall.app',
+    enableDebugLogs: true,
+  },
+  preview: {
+    nameSuffix: ' (Preview)',
+    bundleSuffix: '.preview',
+    defaultApiUrl: 'https://staging-api.aimall.app',
+    enableDebugLogs: true,
+  },
+  production: {
+    nameSuffix: '',
+    bundleSuffix: '',
+    defaultApiUrl: 'https://api.aimall.app',
+    enableDebugLogs: false,
+  },
+};
+
+function resolveAppEnv(): AppEnv {
+  const raw = (process.env.APP_ENV || 'development').toLowerCase();
+  if (raw === 'preview' || raw === 'production') {
+    return raw;
+  }
+  return 'development';
+}
+
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const appEnv = resolveAppEnv();
+  const envCfg = ENV_SETTINGS[appEnv];
+  const baseExpo = baseConfig.expo as ExpoConfig;
+
+  const parsedBuildNumber = Number.parseInt(
+    process.env.BUILD_NUMBER || '1',
+    10
+  );
+  const buildNumber =
+    Number.isFinite(parsedBuildNumber) && parsedBuildNumber > 0
+      ? parsedBuildNumber
+      : 1;
+
+  const apiBaseUrl = process.env.API_BASE_URL || envCfg.defaultApiUrl;
+  const baseBundleId = baseExpo.ios?.bundleIdentifier || 'com.aimall.app';
+  const basePackage = baseExpo.android?.package || 'com.aimall.app';
+
+  return {
+    ...config,
+    ...baseExpo,
+    name: `${baseExpo.name}${envCfg.nameSuffix}`,
+    version: baseExpo.version,
+    ios: {
+      ...baseExpo.ios,
+      bundleIdentifier: `${baseBundleId}${envCfg.bundleSuffix}`,
+      buildNumber: String(buildNumber),
+    },
+    android: {
+      ...baseExpo.android,
+      package: basePackage,
+      versionCode: buildNumber,
+    },
+    extra: {
+      appEnv,
+      apiBaseUrl,
+      enableDebugLogs: envCfg.enableDebugLogs,
+      buildNumber,
+    },
+    plugins: [...(baseExpo.plugins || []), './plugins/withAndroidBuildVariants'],
+  };
+};
