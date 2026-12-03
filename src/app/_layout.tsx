@@ -4,8 +4,15 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Drawer } from 'expo-router/drawer';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import { CustomDrawerContent } from '../components/CustomDrawerContent';
 import { AuthProvider } from '../context/AuthContext';
+
+if (requireOptionalNativeModule('ExpoWebBrowser')) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const WebBrowser = require('expo-web-browser') as typeof import('expo-web-browser');
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 /**
  * Root layout configuring the responsive Drawer (sidebar) navigator

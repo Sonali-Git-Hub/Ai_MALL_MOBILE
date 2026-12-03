@@ -33,6 +33,11 @@ interface AuthContextValue {
     role?: string;
   }) => Promise<void>;
   forgotPassword: (email: string) => Promise<string>;
+  resetPasswordWithOtp: (payload: {
+    email: string;
+    otp: string;
+    newPassword: string;
+  }) => Promise<string>;
   googleLogin: (token: string) => Promise<void>;
   logout: () => void;
   updateLocalUser: (patch: Partial<AuthUser>) => void;
@@ -115,6 +120,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const resetPasswordWithOtp = async (payload: {
+    email: string;
+    otp: string;
+    newPassword: string;
+  }) => {
+    const { data } = await apiClient.post<{ message?: string }>(
+      '/auth/verify-otp',
+      {
+        email: payload.email,
+        otp: payload.otp,
+        newPassword: payload.newPassword,
+        password: payload.newPassword,
+      }
+    );
+    return data?.message || 'Password updated successfully.';
+  };
+
   const googleLogin = async (token: string) => {
     const { data } = await apiClient.post<AuthResponse>('/auth/google', {
       token,
@@ -151,6 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         signup,
         forgotPassword,
+        resetPasswordWithOtp,
         googleLogin,
         logout,
         updateLocalUser,

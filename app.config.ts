@@ -57,15 +57,22 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const apiBaseUrl = process.env.API_BASE_URL || envCfg.defaultApiUrl;
   const baseBundleId = baseExpo.ios?.bundleIdentifier || 'com.aimall.app';
   const basePackage = baseExpo.android?.package || 'com.aimall.app';
-  const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
+  const androidClientId = (
+    process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || ''
+  ).trim();
   const googleReversedScheme = androidClientId
     ? `com.googleusercontent.apps.${androidClientId.replace('.apps.googleusercontent.com', '')}`
     : '';
   const baseScheme = baseExpo.scheme || 'aimall';
   const baseSchemes = Array.isArray(baseScheme) ? baseScheme : [baseScheme];
-  const schemes: string | string[] = googleReversedScheme
-    ? [...baseSchemes, googleReversedScheme]
-    : baseScheme;
+  const appPackageScheme = `${basePackage}${envCfg.bundleSuffix}`;
+  const schemes: string[] = Array.from(
+    new Set([
+      ...baseSchemes,
+      appPackageScheme,
+      ...(googleReversedScheme ? [googleReversedScheme] : []),
+    ])
+  );
 
   return {
     ...config,
