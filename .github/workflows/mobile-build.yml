@@ -99,6 +99,8 @@ jobs:
       DEV_API_BASE_URL: ${{ secrets.DEV_API_BASE_URL }}
       PREVIEW_API_BASE_URL: ${{ secrets.PREVIEW_API_BASE_URL }}
       PROD_API_BASE_URL: ${{ secrets.PROD_API_BASE_URL }}
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
+      EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -211,6 +213,8 @@ jobs:
       DEV_API_BASE_URL: ${{ secrets.DEV_API_BASE_URL }}
       PREVIEW_API_BASE_URL: ${{ secrets.PREVIEW_API_BASE_URL }}
       PROD_API_BASE_URL: ${{ secrets.PROD_API_BASE_URL }}
+      EXPO_PUBLIC_GOOGLE_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_CLIENT_ID }}
+      EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID }}
     outputs:
       ipa_generated: ${{ steps.ios_build.outputs.ipa_generated }}
     steps:
