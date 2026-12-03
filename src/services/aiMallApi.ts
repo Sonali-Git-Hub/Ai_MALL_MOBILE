@@ -50,10 +50,15 @@ export function normalizeAgent(raw: ApiAgent): ApiAgent & { resolvedAvatar: stri
 
 export type NormalizedAgent = ReturnType<typeof normalizeAgent>;
 
+let cachedAgents: NormalizedAgent[] | null = null;
+
 /**
- * GET /agents — List all marketplace agents.
+ * GET /agents — List all marketplace agents (with in-memory cache for instant revisits).
  */
-export async function getAgents(): Promise<NormalizedAgent[]> {
+export async function getAgents(forceRefresh = false): Promise<NormalizedAgent[]> {
+  if (!forceRefresh && cachedAgents && cachedAgents.length > 0) {
+    return cachedAgents;
+  }
   const { data } = await apiClient.get<ApiAgent[] | { agents?: ApiAgent[]; data?: ApiAgent[] }>('/agents');
   const list = Array.isArray(data)
     ? data
@@ -62,7 +67,8 @@ export async function getAgents(): Promise<NormalizedAgent[]> {
       : Array.isArray(data?.data)
         ? data.data
         : [];
-  return list.map(normalizeAgent);
+  cachedAgents = list.map(normalizeAgent);
+  return cachedAgents;
 }
 
 /**

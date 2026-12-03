@@ -34,17 +34,30 @@ export function useGoogleAuth() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const WebBrowser = require('expo-web-browser') as typeof import('expo-web-browser');
   // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const AuthSession = require('expo-auth-session') as typeof import('expo-auth-session');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Google = require('expo-auth-session/providers/google') as typeof import('expo-auth-session/providers/google');
 
   WebBrowser.maybeCompleteAuthSession();
 
-  const clientId = ENV.googleClientId || undefined;
+  const webClientId = ENV.googleClientId || undefined;
+  const androidClientId = ENV.googleAndroidClientId || webClientId;
+  const iosClientId = ENV.googleIosClientId || webClientId;
+
+  const androidReversedScheme = ENV.googleAndroidClientId
+    ? `com.googleusercontent.apps.${ENV.googleAndroidClientId.replace('.apps.googleusercontent.com', '')}:/oauthredirect`
+    : undefined;
+
+  const redirectUri = AuthSession.makeRedirectUri({
+    native: androidReversedScheme,
+  });
 
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [request, response, promptAsync] = Google.useAuthRequest({
-    webClientId: clientId,
-    androidClientId: clientId,
-    iosClientId: clientId,
+    webClientId,
+    androidClientId,
+    iosClientId,
+    redirectUri,
   });
 
   // eslint-disable-next-line react-hooks/rules-of-hooks

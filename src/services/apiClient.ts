@@ -30,28 +30,15 @@ export function resolveAssetUrl(path?: string | null): string | null {
   return `${normalizedBase}${normalizedPath}`;
 }
 
-async function request<T>(
+async function executeFetch<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-  endpoint: string,
+  url: string,
+  headers: Record<string, string>,
   body?: unknown
 ): Promise<{ data: T }> {
-  const base = ENV.apiBaseUrl.replace(/\/+$/, '');
-  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  const url = `${base}${path}`;
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-  };
-
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
-  }
-
   const response = await fetch(url, {
     method,
     headers,
-    credentials: 'include',
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
@@ -80,6 +67,49 @@ async function request<T>(
   }
 
   return { data: parsed as T };
+}
+
+async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  endpoint: string,
+  body?: unknown
+): Promise<{ data: T }> {
+  const base = ENV.apiBaseUrl.replace(/\/+$/, '');
+  const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${base}${path}`;
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  const maxAttempts = method === 'GET' ? 3 : 1;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await executeFetch<T>(method, url, headers, body);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : '';
+      const isTransientSocketError =
+        msg.includes('SocketException') ||
+        msg.includes('connection abort') ||
+        msg.includes('Network request failed');
+
+      if (attempt < maxAttempts && isTransientSocketError) {
+        await new Promise((res) => setTimeout(res, 400 * attempt));
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError;
 }
 
 export const apiClient = {

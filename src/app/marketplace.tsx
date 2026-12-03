@@ -118,7 +118,7 @@ export default function MarketplaceScreen() {
         setLoading(true);
       }
       setErrorMsg(null);
-      const data = await getAgents();
+      const data = await getAgents(isRefresh);
       setAgents(data);
     } catch (err) {
       const message =
@@ -220,6 +220,10 @@ export default function MarketplaceScreen() {
         data={filteredAgents}
         numColumns={numColumns}
         keyExtractor={(item) => item.id || item._id}
+        initialNumToRender={8}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews
         contentContainerStyle={styles.listContent}
         columnWrapperStyle={styles.columnGap}
         showsVerticalScrollIndicator={false}

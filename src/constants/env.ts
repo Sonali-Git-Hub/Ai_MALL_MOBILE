@@ -10,6 +10,8 @@ interface EnvConfig {
   apiBaseUrl: string;
   assetBaseUrl: string;
   googleClientId: string;
+  googleAndroidClientId: string;
+  googleIosClientId: string;
   enableDebugLogs: boolean;
 }
 
@@ -48,6 +50,14 @@ export const ENV: EnvConfig = {
   googleClientId:
     typeof process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID === 'string'
       ? process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID.trim()
+      : '',
+  googleAndroidClientId:
+    typeof process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID === 'string'
+      ? process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID.trim()
+      : '',
+  googleIosClientId:
+    typeof process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID === 'string'
+      ? process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID.trim()
       : '',
   enableDebugLogs:
     typeof extra.enableDebugLogs === 'boolean'
