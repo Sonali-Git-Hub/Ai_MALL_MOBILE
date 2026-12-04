@@ -1,5 +1,5 @@
 import React from 'react';
-import { useWindowDimensions } from 'react-native';
+import { LogBox, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -7,6 +7,8 @@ import { Drawer } from 'expo-router/drawer';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { CustomDrawerContent } from '../components/CustomDrawerContent';
 import { AuthProvider } from '../context/AuthContext';
+
+LogBox.ignoreAllLogs(true);
 
 if (requireOptionalNativeModule('ExpoWebBrowser')) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -51,6 +53,13 @@ export default function RootLayout() {
             options={{
               drawerLabel: 'Marketplace',
               title: 'AI MALL Marketplace',
+            }}
+          />
+          <Drawer.Screen
+            name="tasks"
+            options={{
+              drawerLabel: 'Tasks & Reminders',
+              title: 'Tasks & Reminders',
             }}
           />
           <Drawer.Screen

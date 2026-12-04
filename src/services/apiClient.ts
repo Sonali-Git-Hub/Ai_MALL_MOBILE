@@ -1,9 +1,22 @@
-import { ENV } from '../constants/env';
+import { API_BASE_URL, ASSET_BASE_URL } from '../constants/env';
+import {
+  clearStoredAuthToken,
+  getOrCreateDeviceFingerprint,
+  getStoredAuthToken,
+  setStoredAuthToken,
+  setStoredUser,
+} from './secureStorage';
 
 let authToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setAuthToken(token: string | null): void {
   authToken = token;
+  if (token) {
+    void setStoredAuthToken(token);
+  } else {
+    void clearStoredAuthToken();
+  }
 }
 
 export function getAuthToken(): string | null {
@@ -12,11 +25,17 @@ export function getAuthToken(): string | null {
 
 export function clearAuthToken(): void {
   authToken = null;
+  void clearStoredAuthToken();
+  void setStoredUser(null);
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
 }
 
 /**
  * Resolves agent avatars/logos: returns absolute http(s) URLs as-is,
- * and prepends ENV.assetBaseUrl (https://aimall24.com) to relative paths.
+ * and prepends ASSET_BASE_URL (https://aimall24.com) to relative paths.
  */
 export function resolveAssetUrl(path?: string | null): string | null {
   if (!path) return null;
@@ -25,13 +44,13 @@ export function resolveAssetUrl(path?: string | null): string | null {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     return trimmed;
   }
-  const normalizedBase = ENV.assetBaseUrl.replace(/\/+$/, '');
+  const normalizedBase = ASSET_BASE_URL.replace(/\/+$/, '');
   const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   return `${normalizedBase}${normalizedPath}`;
 }
 
 async function executeFetch<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
   headers: Record<string, string>,
   body?: unknown
@@ -52,17 +71,26 @@ async function executeFetch<T>(
     }
   }
 
+  if (response.status === 401) {
+    clearAuthToken();
+    if (unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+  }
+
   if (!response.ok) {
     const errObj =
       typeof parsed === 'object' && parsed !== null
-        ? (parsed as { error?: unknown; message?: unknown })
+        ? (parsed as { error?: unknown; message?: unknown; msg?: unknown })
         : null;
     const errMsg =
       errObj && typeof errObj.error === 'string'
         ? errObj.error
         : errObj && typeof errObj.message === 'string'
           ? errObj.message
-          : `HTTP ${response.status}`;
+          : errObj && typeof errObj.msg === 'string'
+            ? errObj.msg
+            : `HTTP ${response.status}`;
     throw new Error(errMsg);
   }
 
@@ -70,17 +98,27 @@ async function executeFetch<T>(
 }
 
 async function request<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   endpoint: string,
   body?: unknown
 ): Promise<{ data: T }> {
-  const base = ENV.apiBaseUrl.replace(/\/+$/, '');
+  const base = API_BASE_URL.replace(/\/+$/, '');
   const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${base}${path}`;
+
+  if (!authToken) {
+    const stored = await getStoredAuthToken();
+    if (stored) {
+      authToken = stored;
+    }
+  }
+
+  const fingerprint = await getOrCreateDeviceFingerprint();
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    'X-Device-Fingerprint': fingerprint,
   };
 
   if (authToken) {
@@ -112,6 +150,19 @@ async function request<T>(
   throw lastError;
 }
 
+export interface HealthCheckResponse {
+  status: string;
+  service: string;
+}
+
+/**
+ * Startup health check helper calling GET /api/health.
+ */
+export async function checkBackendHealth(): Promise<HealthCheckResponse> {
+  const { data } = await request<HealthCheckResponse>('GET', '/health');
+  return data;
+}
+
 export const apiClient = {
   get<T = unknown>(endpoint: string): Promise<{ data: T }> {
     return request<T>('GET', endpoint);
@@ -122,7 +173,75 @@ export const apiClient = {
   put<T = unknown>(endpoint: string, body?: unknown): Promise<{ data: T }> {
     return request<T>('PUT', endpoint, body);
   },
+  patch<T = unknown>(endpoint: string, body?: unknown): Promise<{ data: T }> {
+    return request<T>('PATCH', endpoint, body);
+  },
   delete<T = unknown>(endpoint: string): Promise<{ data: T }> {
     return request<T>('DELETE', endpoint);
+  },
+  async postFormData<T = unknown>(
+    endpoint: string,
+    formData: FormData
+  ): Promise<{ data: T }> {
+    const base = API_BASE_URL.replace(/\/+$/, '');
+    const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = `${base}${path}`;
+
+    if (!authToken) {
+      const stored = await getStoredAuthToken();
+      if (stored) {
+        authToken = stored;
+      }
+    }
+
+    const fingerprint = await getOrCreateDeviceFingerprint();
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Device-Fingerprint': fingerprint,
+    };
+    if (authToken) {
+      headers.Authorization = `Bearer ${authToken}`;
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+
+    if (response.status === 401) {
+      clearAuthToken();
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+    }
+
+    if (!response.ok) {
+      const errObj =
+        typeof parsed === 'object' && parsed !== null
+          ? (parsed as { error?: unknown; message?: unknown; msg?: unknown })
+          : null;
+      const errMsg =
+        errObj && typeof errObj.error === 'string'
+          ? errObj.error
+          : errObj && typeof errObj.message === 'string'
+            ? errObj.message
+            : errObj && typeof errObj.msg === 'string'
+              ? errObj.msg
+              : `HTTP ${response.status}`;
+      throw new Error(errMsg);
+    }
+
+    return { data: parsed as T };
   },
 };

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -9,6 +10,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useAuth } from '../context/AuthContext';
+import {
+  deleteNotification as apiDeleteNotification,
+  getNotifications as apiGetNotifications,
+  markNotificationRead as apiMarkNotificationRead,
+} from '../services/userWorkspaceApi';
 
 type NotificationCategory = 'All' | 'Alerts' | 'Agents' | 'Marketplace' | 'System';
 
@@ -84,9 +91,51 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
  * mark-all-read action, and per-item deletion.
  */
 export default function NotificationsScreen() {
+  const { isAuthenticated } = useAuth();
   const [selectedFilter, setSelectedFilter] =
     useState<NotificationCategory>('All');
   const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadNotifications = useCallback(
+    async (isRefresh = false) => {
+      if (!isAuthenticated) return;
+      try {
+        if (isRefresh) setRefreshing(true);
+        const list = await apiGetNotifications();
+        if (list.length > 0) {
+          setItems(
+            list.map((n, idx) => ({
+              id: n._id || n.id || `notif-${idx}`,
+              title: n.title || 'AI Mall Notification',
+              body: n.message || n.body || '',
+              time: n.createdAt ? new Date(n.createdAt).toLocaleDateString() : 'Recent',
+              category:
+                n.category === 'Alerts' ||
+                n.category === 'Agents' ||
+                n.category === 'Marketplace' ||
+                n.category === 'System'
+                  ? n.category
+                  : 'System',
+              read: Boolean(n.read ?? n.isRead),
+              icon: 'notifications-outline',
+              iconBg: '#EFEAFE',
+              iconColor: '#6D4AFF',
+            }))
+          );
+        }
+      } catch {
+        // Keep fallback notifications if endpoint requires auth/network
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [isAuthenticated]
+  );
+
+  useEffect(() => {
+    loadNotifications(false);
+  }, [loadNotifications]);
 
   const filteredItems = useMemo(() => {
     if (selectedFilter === 'All') return items;
@@ -94,17 +143,29 @@ export default function NotificationsScreen() {
   }, [items, selectedFilter]);
 
   const handleMarkAllRead = () => {
+    const unreadIds = items.filter((i) => !i.read).map((i) => i.id);
     setItems((prev) => prev.map((item) => ({ ...item, read: true })));
+    if (isAuthenticated) {
+      unreadIds.forEach((id) => {
+        void apiMarkNotificationRead(id).catch(() => {});
+      });
+    }
   };
 
   const handleMarkOneRead = (id: string) => {
     setItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, read: true } : item))
     );
+    if (isAuthenticated) {
+      void apiMarkNotificationRead(id).catch(() => {});
+    }
   };
 
   const handleDelete = (id: string) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
+    if (isAuthenticated) {
+      void apiDeleteNotification(id).catch(() => {});
+    }
   };
 
   return (
@@ -170,6 +231,13 @@ export default function NotificationsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadNotifications(true)}
+            tintColor="#6D4AFF"
+          />
+        }
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Ionicons

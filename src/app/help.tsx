@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { supportApi } from '../services/userWorkspaceApi';
 
 interface FaqItem {
   id: string;
@@ -68,7 +69,7 @@ export default function HelpSupportScreen() {
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
-  const handleSubmitTicket = () => {
+  const handleSubmitTicket = async () => {
     const trimmed = issueText.trim();
     if (!trimmed) {
       Alert.alert(
@@ -77,11 +78,20 @@ export default function HelpSupportScreen() {
       );
       return;
     }
-    Alert.alert(
-      'Ticket Submitted',
-      'Thank you! Our AI-Mall™ support team has received your ticket and will respond shortly.'
-    );
-    setIssueText('');
+    try {
+      await supportApi.submitTicket({ message: trimmed });
+      Alert.alert(
+        'Ticket Submitted',
+        'Thank you! Our AI-Mall™ support team has received your ticket and will respond shortly.'
+      );
+      setIssueText('');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not submit support ticket right now.';
+      Alert.alert('Support Notice', msg);
+    }
   };
 
   return (

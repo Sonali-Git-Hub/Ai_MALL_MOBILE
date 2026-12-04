@@ -38,14 +38,16 @@ const ROLE_OPTIONS = [
  * gender selector, role picker modal, password validation hint, and SSO options.
  */
 export default function SignupScreen() {
-  const { signup } = useAuth();
+  const { signup, verifyEmailOtp, resendEmailOtp } = useAuth();
   const { signInWithGoogle, googleLoading } = useGoogleAuth();
+  const [step, setStep] = useState<'form' | 'verify'>('form');
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState<GenderOption>('Male');
   const [role, setRole] = useState('');
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -67,17 +69,55 @@ export default function SignupScreen() {
     }
     try {
       setSubmitting(true);
-      await signup({
+      const res = await signup({
         name: fullName.trim(),
         email: email.trim(),
         password,
         gender,
         role: role || undefined,
       });
-      router.replace('/');
+      if (res.requiresVerification) {
+        setStep('verify');
+        Alert.alert(
+          'Verify Email',
+          res.message || 'Please enter the verification code sent to your email.'
+        );
+      } else {
+        router.replace('/');
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Signup failed.';
       Alert.alert('Signup Error', msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleVerifyEmail = async () => {
+    if (!otpCode.trim()) {
+      Alert.alert('Code Required', 'Please enter the verification code from your email.');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await verifyEmailOtp(email.trim(), otpCode.trim());
+      router.replace('/');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Verification failed.';
+      Alert.alert('Verification Error', msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendEmailOtp = async () => {
+    try {
+      setSubmitting(true);
+      const msg = await resendEmailOtp(email.trim());
+      Alert.alert('Code Resent', msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to resend code.';
+      Alert.alert('Resend Error', msg);
     } finally {
       setSubmitting(false);
     }
@@ -120,8 +160,73 @@ export default function SignupScreen() {
                 <Text style={styles.badgeText}>SECURE AI ONBOARDING</Text>
               </View>
 
-              <Text style={styles.title}>CREATE ACCOUNT</Text>
-              <Text style={styles.subtitle}>Join Aisa Community</Text>
+              <Text style={styles.title}>
+                {step === 'form' ? 'CREATE ACCOUNT' : 'VERIFY EMAIL'}
+              </Text>
+              <Text style={styles.subtitle}>
+                {step === 'form'
+                  ? 'Join Aisa Community'
+                  : `Enter the verification code sent to ${email.trim()}`}
+              </Text>
+
+              {step === 'verify' ? (
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>VERIFICATION CODE</Text>
+                  <View style={styles.inputBox}>
+                    <View
+                      style={[styles.iconBox, { backgroundColor: '#F3EEFF' }]}
+                    >
+                      <Ionicons
+                        name="shield-checkmark-outline"
+                        size={16}
+                        color="#6366F1"
+                      />
+                    </View>
+                    <TextInput
+                      value={otpCode}
+                      onChangeText={setOtpCode}
+                      placeholder="Enter 6-digit code"
+                      placeholderTextColor="#94A3B8"
+                      keyboardType="number-pad"
+                      style={styles.textInput}
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleVerifyEmail}
+                    disabled={submitting}
+                    activeOpacity={0.88}
+                    style={[styles.ctaWrap, { marginTop: 16 }]}
+                  >
+                    <LinearGradient
+                      colors={['#7C3AED', '#5B46F6']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.ctaBtn}
+                    >
+                      {submitting ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.ctaText}>VERIFY & CONTINUE</Text>
+                      )}
+                    </LinearGradient>
+                  </TouchableOpacity>
+
+                  <View style={styles.loginRow}>
+                    <TouchableOpacity
+                      onPress={handleResendEmailOtp}
+                      disabled={submitting}
+                    >
+                      <Text style={styles.loginLink}>Resend Code</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.loginPrompt}>  •  </Text>
+                    <TouchableOpacity onPress={() => setStep('form')}>
+                      <Text style={styles.loginPrompt}>Edit Details</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <>
 
               {/* Full Name */}
               <View style={styles.fieldGroup}>
@@ -368,6 +473,8 @@ export default function SignupScreen() {
                   <Text style={styles.loginLink}>LOG IN</Text>
                 </TouchableOpacity>
               </View>
+                </>
+              )}
             </LinearGradient>
 
             {/* Back to Dashboard Pill */}

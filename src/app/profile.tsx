@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -15,6 +16,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import {
+  getUserProfile,
+  resetPersonalizations,
+  updatePersonalizations,
+  updateUserProfile,
+} from '../services/userWorkspaceApi';
 
 interface DeviceSession {
   id: string;
@@ -32,9 +39,10 @@ const INITIAL_SESSIONS: DeviceSession[] = [
  * chat history toggle, and active device session management.
  */
 export default function ProfileScreen() {
-  const { user, updateLocalUser } = useAuth();
-  const [name, setName] = useState(user?.name || 'Sonali');
-  const [email, setEmail] = useState(user?.email || 'sonalii661133@gmail.com');
+  const { user, isAuthenticated, updateLocalUser } = useAuth();
+  const [name, setName] = useState(user?.name || 'Guest');
+  const [email, setEmail] = useState(user?.email || 'Not signed in');
+  const [avatarUrl, setAvatarUrl] = useState<string | undefined>(user?.avatar);
   const [saveHistory, setSaveHistory] = useState(true);
   const [sessions, setSessions] = useState<DeviceSession[]>(INITIAL_SESSIONS);
 
@@ -42,13 +50,30 @@ export default function ProfileScreen() {
   const [draftName, setDraftName] = useState(name);
   const [draftEmail, setDraftEmail] = useState(email);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    (async () => {
+      try {
+        const profile = await getUserProfile();
+        if (profile.name) setName(profile.name);
+        if (profile.email) setEmail(profile.email);
+        if (profile.avatar) setAvatarUrl(profile.avatar);
+        if (typeof profile.personalizations?.saveHistory === 'boolean') {
+          setSaveHistory(profile.personalizations.saveHistory);
+        }
+      } catch {
+        // Keep local auth state if profile fetch fails
+      }
+    })();
+  }, [isAuthenticated]);
+
   const openEditModal = () => {
     setDraftName(name);
     setDraftEmail(email);
     setEditVisible(true);
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     if (!draftName.trim() || !draftEmail.trim()) {
       Alert.alert('Invalid Input', 'Name and email cannot be empty.');
       return;
@@ -59,6 +84,43 @@ export default function ProfileScreen() {
     setEmail(nextEmail);
     updateLocalUser({ name: nextName, email: nextEmail });
     setEditVisible(false);
+
+    if (isAuthenticated) {
+      try {
+        await updateUserProfile({ name: nextName, email: nextEmail });
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Could not sync profile update.';
+        Alert.alert('Sync Notice', msg);
+      }
+    }
+  };
+
+  const handleToggleHistory = async (nextValue: boolean) => {
+    setSaveHistory(nextValue);
+    if (isAuthenticated) {
+      try {
+        await updatePersonalizations({ saveHistory: nextValue });
+      } catch {
+        // Non-blocking personalization sync
+      }
+    }
+  };
+
+  const handleResetPersonalizations = async () => {
+    setSaveHistory(true);
+    if (isAuthenticated) {
+      try {
+        await resetPersonalizations();
+        Alert.alert('Reset', 'Personalization settings reset to defaults.');
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Unable to reset settings.';
+        Alert.alert('Reset Notice', msg);
+      }
+    } else {
+      Alert.alert('Reset', 'Personalization settings reset to defaults.');
+    }
   };
 
   const handleLogoutSession = (id: string) => {
@@ -93,7 +155,14 @@ export default function ProfileScreen() {
           <View style={styles.card}>
             <View style={styles.profileRow}>
               <View style={styles.avatarColumn}>
-                <View style={styles.avatarPlaceholder} />
+                {avatarUrl ? (
+                  <Image
+                    source={{ uri: avatarUrl }}
+                    style={styles.avatarImage}
+                  />
+                ) : (
+                  <View style={styles.avatarPlaceholder} />
+                )}
                 <View style={styles.onlineBadgeOuter}>
                   <View style={styles.onlineBadgeInner} />
                 </View>
@@ -140,11 +209,22 @@ export default function ProfileScreen() {
 
               <Switch
                 value={saveHistory}
-                onValueChange={setSaveHistory}
+                onValueChange={handleToggleHistory}
                 trackColor={{ false: '#CBD5E1', true: '#A78BFA' }}
                 thumbColor={saveHistory ? '#0D9488' : '#F8FAFC'}
               />
             </View>
+
+            <TouchableOpacity
+              onPress={handleResetPersonalizations}
+              style={styles.resetPersonalizationBtn}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="refresh-outline" size={14} color="#6D28D9" />
+              <Text style={styles.resetPersonalizationText}>
+                Reset Personalization Settings
+              </Text>
+            </TouchableOpacity>
 
             {/* Active Device Sessions */}
             <View style={styles.sessionsHeader}>
@@ -289,6 +369,27 @@ const styles = StyleSheet.create({
   },
   avatarPlaceholder: {
     ...StyleSheet.absoluteFill,
+  },
+  avatarImage: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+  },
+  resetPersonalizationBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: '#F3EEFF',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    marginBottom: 16,
+  },
+  resetPersonalizationText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#6D28D9',
   },
   onlineBadgeOuter: {
     width: 24,

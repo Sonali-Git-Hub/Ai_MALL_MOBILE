@@ -24,9 +24,12 @@ import {
 } from '../constants/theme';
 import {
   buyAgent,
-  getAgents,
+  getAgentDetails,
+  getMarketplaceAgents,
+  getMyAgents,
   NormalizedAgent,
 } from '../services/aiMallApi';
+import { useAuth } from '../context/AuthContext';
 
 const API_CATEGORY_MAP: Record<string, Exclude<MarketplaceCategory, 'ALL CATEGORY'>> = {
   business: 'BUSINESS OS',
@@ -100,8 +103,10 @@ function AgentAvatar({
  */
 export default function MarketplaceScreen() {
   const { width } = useWindowDimensions();
+  const { isAuthenticated } = useAuth();
   const numColumns = width >= 768 ? 3 : 2;
 
+  const [tabMode, setTabMode] = useState<'marketplace' | 'my'>('marketplace');
   const [agents, setAgents] = useState<NormalizedAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -110,29 +115,38 @@ export default function MarketplaceScreen() {
   const [selectedCategory, setSelectedCategory] =
     useState<MarketplaceCategory>('ALL CATEGORY');
 
-  const fetchAgents = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+  const fetchAgents = useCallback(
+    async (isRefresh = false, mode = tabMode) => {
+      try {
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
+        setErrorMsg(null);
+        const data =
+          mode === 'my'
+            ? await getMyAgents()
+            : await getMarketplaceAgents(isRefresh);
+        setAgents(data);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Failed to load AI Mall agents.';
+        setErrorMsg(message);
+        if (mode === 'my') {
+          setAgents([]);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      setErrorMsg(null);
-      const data = await getAgents(isRefresh);
-      setAgents(data);
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Failed to load AI Mall agents.';
-      setErrorMsg(message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    [tabMode]
+  );
 
   useEffect(() => {
-    fetchAgents();
-  }, [fetchAgents]);
+    fetchAgents(false, tabMode);
+  }, [fetchAgents, tabMode]);
 
   const filteredAgents = useMemo(() => {
     return agents.filter((agent) => {
@@ -173,8 +187,11 @@ export default function MarketplaceScreen() {
 
   const handleBuy = async (agent: NormalizedAgent) => {
     try {
-      await buyAgent({ agentId: agent.id || agent._id });
-      Alert.alert('Subscribed', `${agent.agentName} has been added to your agents.`);
+      await buyAgent(agent.id || agent._id);
+      Alert.alert(
+        'Subscribed',
+        `${agent.agentName} has been added to your agents.`
+      );
     } catch (err) {
       const msg =
         err instanceof Error
@@ -184,16 +201,22 @@ export default function MarketplaceScreen() {
     }
   };
 
-  const handlePreview = (agent: NormalizedAgent) => {
-    const mappedCategory = mapCategoryLabel(agent.category);
-    const pricingLabel = agent.pricing?.type || 'Free';
+  const handlePreview = async (agent: NormalizedAgent) => {
+    let detail = agent;
+    try {
+      detail = await getAgentDetails(agent.id || agent._id, isAuthenticated);
+    } catch {
+      // Use list item summary if detail endpoint requires auth
+    }
+    const mappedCategory = mapCategoryLabel(detail.category);
+    const pricingLabel = detail.pricing?.type || 'Free';
     Alert.alert(
-      agent.agentName,
-      `${agent.description || 'Specialized AI agent.'}\n\nCategory: ${mappedCategory}\nPricing: ${pricingLabel}`,
+      detail.agentName,
+      `${detail.description || 'Specialized AI agent.'}\n\nCategory: ${mappedCategory}\nPricing: ${pricingLabel}`,
       [
         { text: 'Close', style: 'cancel' },
-        { text: 'Get / Subscribe', onPress: () => handleBuy(agent) },
-        { text: 'Deploy', onPress: () => handleDeploy(agent) },
+        { text: 'Get / Subscribe', onPress: () => handleBuy(detail) },
+        { text: 'Deploy', onPress: () => handleDeploy(detail) },
       ]
     );
   };
@@ -251,6 +274,41 @@ export default function MarketplaceScreen() {
                 digital workflow.
               </Text>
             </LinearGradient>
+
+            <View style={styles.tabSwitchRow}>
+              <TouchableOpacity
+                onPress={() => setTabMode('marketplace')}
+                style={[
+                  styles.tabSwitchPill,
+                  tabMode === 'marketplace' && styles.tabSwitchPillActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabSwitchText,
+                    tabMode === 'marketplace' && styles.tabSwitchTextActive,
+                  ]}
+                >
+                  Marketplace
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setTabMode('my')}
+                style={[
+                  styles.tabSwitchPill,
+                  tabMode === 'my' && styles.tabSwitchPillActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabSwitchText,
+                    tabMode === 'my' && styles.tabSwitchTextActive,
+                  ]}
+                >
+                  My Agents
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             <View style={styles.searchBox}>
               <Ionicons name="search-outline" size={18} color="#94A3B8" />
@@ -433,6 +491,33 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: 'rgba(255, 255, 255, 0.92)',
     marginTop: 10,
+  },
+  tabSwitchRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  tabSwitchPill: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  tabSwitchPillActive: {
+    backgroundColor: '#7C3AED',
+    borderColor: '#7C3AED',
+  },
+  tabSwitchText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  tabSwitchTextActive: {
+    color: '#FFFFFF',
   },
   searchBox: {
     flexDirection: 'row',

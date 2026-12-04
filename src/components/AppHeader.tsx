@@ -18,7 +18,7 @@ interface AppHeaderProps {
  * Shared top navigation bar with hamburger drawer trigger, AI MALL™ brand,
  * and user greeting pill.
  */
-export function AppHeader({ userName = 'HI! SONALI' }: AppHeaderProps) {
+export function AppHeader({ userName = 'HI! GUEST' }: AppHeaderProps) {
   const navigation = useNavigation();
 
   const handleOpenDrawer = () => {

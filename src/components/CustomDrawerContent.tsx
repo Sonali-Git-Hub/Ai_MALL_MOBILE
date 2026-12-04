@@ -39,6 +39,11 @@ const NAV_ITEMS: NavItemConfig[] = [
     label: 'MARKETPLACE',
     icon: 'bag-outline',
   },
+  {
+    routeName: 'tasks',
+    label: 'TASKS & REMINDERS',
+    icon: 'checkbox-outline',
+  },
 ];
 
 /**
@@ -49,10 +54,10 @@ const NAV_ITEMS: NavItemConfig[] = [
 export function CustomDrawerContent(props: CustomDrawerProps) {
   const { state, navigation } = props;
   const insets = useSafeAreaInsets();
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
   const activeRouteName = state.routes[state.index]?.name;
   const [brandMode, setBrandMode] = useState<'AISA' | 'AI MALL™'>('AI MALL™');
-  const displayName = user?.name || 'Sonali';
+  const displayName = user?.name || 'Guest';
   const avatarLetter = displayName.charAt(0).toUpperCase();
 
   const handleActionAlert = (title: string, message: string) => {
@@ -176,7 +181,7 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => {
-            navigation.navigate('profile');
+            navigation.navigate(isAuthenticated ? 'profile' : 'login');
             navigation.closeDrawer();
           }}
         >
@@ -225,8 +230,14 @@ export function CustomDrawerContent(props: CustomDrawerProps) {
             navigation.navigate('login');
           }}
         >
-          <Ionicons name="log-out-outline" size={17} color="#EF4444" />
-          <Text style={styles.logoutText}>LOG OUT</Text>
+          <Ionicons
+            name={isAuthenticated ? 'log-out-outline' : 'log-in-outline'}
+            size={17}
+            color="#EF4444"
+          />
+          <Text style={styles.logoutText}>
+            {isAuthenticated ? 'LOG OUT' : 'LOG IN'}
+          </Text>
         </TouchableOpacity>
       </View>
     </LinearGradient>

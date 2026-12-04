@@ -84,11 +84,36 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...baseExpo.ios,
       bundleIdentifier: `${baseBundleId}${envCfg.bundleSuffix}`,
       buildNumber: String(buildNumber),
+      associatedDomains: ['applinks:aimall24.com', 'applinks:www.aimall24.com'],
     },
     android: {
       ...baseExpo.android,
       package: basePackage,
       versionCode: buildNumber,
+      intentFilters: [
+        {
+          action: 'VIEW',
+          autoVerify: true,
+          data: [
+            {
+              scheme: 'https',
+              host: 'aimall24.com',
+              pathPrefix: '/reset-password',
+            },
+            {
+              scheme: 'https',
+              host: 'aimall24.com',
+              pathPrefix: '/signup',
+            },
+            {
+              scheme: 'https',
+              host: 'aimall24.com',
+              pathPrefix: '/login',
+            },
+          ],
+          category: ['BROWSABLE', 'DEFAULT'],
+        },
+      ],
     },
     extra: {
       appEnv,
@@ -100,6 +125,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       ...(baseExpo.plugins || []),
       'expo-web-browser',
+      'expo-secure-store',
       './plugins/withAndroidBuildVariants',
     ],
   };
