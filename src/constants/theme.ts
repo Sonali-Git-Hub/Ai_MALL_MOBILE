@@ -22,7 +22,6 @@ export const SUGGESTIONS = [
   'Create a business plan',
   'Explain something simply',
   'Help me solve a problem',
-  'Create an image',
 ];
 
 export type MarketplaceCategory =

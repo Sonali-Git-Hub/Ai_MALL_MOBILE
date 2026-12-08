@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -7,17 +7,22 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { AiMallLogo } from '../components/AiMallLogo';
+import { router, useFocusEffect } from 'expo-router';
+import { AisaLogo } from '../components/AisaLogo';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
+import { GoogleLogo } from '../components/GoogleLogo';
 import { useAuth } from '../context/AuthContext';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
+import {
+  getStoredRememberedEmail,
+  setStoredRememberedEmail,
+} from '../services/secureStorage';
 
 /**
  * Secure AI Gateway Login screen wired to POST /auth/login and POST /auth/google.
@@ -27,21 +32,63 @@ export default function LoginScreen() {
   const { signInWithGoogle, googleLoading } = useGoogleAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setPassword('');
+      setShowPassword(false);
+      (async () => {
+        const savedEmail = await getStoredRememberedEmail();
+        if (!active) return;
+        if (savedEmail) {
+          setEmail(savedEmail);
+          setRememberMe(true);
+        } else {
+          setEmail('');
+          setRememberMe(false);
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
   const handleLogin = async () => {
-    if (!email.trim() || !password.trim()) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password.trim()) {
       Alert.alert('Missing Credentials', 'Please enter your email and password.');
       return;
     }
     try {
       setSubmitting(true);
-      await login(email.trim(), password);
-      router.replace('/');
+      await login(cleanEmail, password);
+      if (rememberMe) {
+        await setStoredRememberedEmail(cleanEmail);
+      } else {
+        await setStoredRememberedEmail(null);
+        setEmail('');
+      }
+      setPassword('');
+      setShowPassword(false);
+      router.replace({ pathname: '/', params: { newChat: String(Date.now()) } });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed.';
-      Alert.alert('Login Error', msg);
+      if (
+        msg.toLowerCase().includes('no account exists') ||
+        msg.toLowerCase().includes('not found')
+      ) {
+        Alert.alert('Account Not Found', msg, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Sign Up', onPress: () => router.push('/signup') },
+        ]);
+      } else {
+        Alert.alert('Login Error', msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -76,17 +123,9 @@ export default function LoginScreen() {
               locations={[0, 0.5, 1]}
               style={styles.card}
             >
-              {/* Decorative top-right circle */}
-              <View style={styles.decorCircle} />
+              <AisaLogo size={54} />
 
-              <AiMallLogo size={46} />
-
-              <View style={styles.gatewayPill}>
-                <View style={styles.greenDot} />
-                <Text style={styles.gatewayText}>SECURE AI GATEWAY</Text>
-              </View>
-
-              <Text style={styles.title}>WELCOME BACK</Text>
+              <Text style={styles.title}>WELCOME</Text>
               <Text style={styles.subtitle}>Sign in to your account</Text>
 
               {/* Email Field */}
@@ -103,6 +142,9 @@ export default function LoginScreen() {
                     placeholderTextColor="#94A3B8"
                     keyboardType="email-address"
                     autoCapitalize="none"
+                    autoComplete="off"
+                    textContentType="none"
+                    importantForAutofill="no"
                     style={styles.textInput}
                   />
                 </View>
@@ -113,7 +155,12 @@ export default function LoginScreen() {
                 <View style={styles.passwordLabelRow}>
                   <Text style={styles.fieldLabel}>PASSWORD</Text>
                   <TouchableOpacity
-                    onPress={() => router.push('/reset-password')}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/reset-password',
+                        params: { from: 'login' },
+                      })
+                    }
                   >
                     <Text style={styles.forgotText}>FORGOT PASSWORD?</Text>
                   </TouchableOpacity>
@@ -129,6 +176,9 @@ export default function LoginScreen() {
                     placeholder="Secure Password"
                     placeholderTextColor="#94A3B8"
                     secureTextEntry={!showPassword}
+                    autoComplete="off"
+                    textContentType="none"
+                    importantForAutofill="no"
                     style={styles.textInput}
                   />
                   <TouchableOpacity
@@ -145,6 +195,27 @@ export default function LoginScreen() {
                   </TouchableOpacity>
                 </View>
               </View>
+
+              {/* Remember Me */}
+              <TouchableOpacity
+                onPress={() => setRememberMe((prev) => !prev)}
+                activeOpacity={0.75}
+                style={styles.rememberRow}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: rememberMe }}
+              >
+                <View
+                  style={[
+                    styles.rememberBox,
+                    rememberMe && styles.rememberBoxChecked,
+                  ]}
+                >
+                  {rememberMe ? (
+                    <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                  ) : null}
+                </View>
+                <Text style={styles.rememberText}>Remember me</Text>
+              </TouchableOpacity>
 
               {/* Log In Button */}
               <TouchableOpacity
@@ -195,7 +266,7 @@ export default function LoginScreen() {
                     <ActivityIndicator size="small" color="#EA4335" />
                   ) : (
                     <>
-                      <Ionicons name="logo-google" size={15} color="#EA4335" />
+                      <GoogleLogo size={20} />
                       <Text style={styles.googleText}>Google</Text>
                     </>
                   )}
@@ -277,39 +348,6 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 6,
   },
-  decorCircle: {
-    position: 'absolute',
-    top: -28,
-    right: -28,
-    width: 118,
-    height: 118,
-    borderRadius: 59,
-    backgroundColor: 'rgba(196, 181, 253, 0.35)',
-  },
-  gatewayPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(199, 210, 254, 0.7)',
-    marginTop: 8,
-  },
-  greenDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#10B981',
-  },
-  gatewayText: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: '#4338CA',
-    letterSpacing: 1,
-  },
   title: {
     fontSize: 20,
     fontWeight: '800',
@@ -369,6 +407,33 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13.5,
     color: '#0F172A',
+  },
+  rememberRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 14,
+    paddingHorizontal: 2,
+  },
+  rememberBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#A5B4FC',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rememberBoxChecked: {
+    backgroundColor: '#6D4AFF',
+    borderColor: '#6D4AFF',
+  },
+  rememberText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#475569',
   },
   eyeToggle: {
     width: 30,

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { router } from 'expo-router';
 import { ENV } from '../constants/env';
@@ -7,19 +7,39 @@ import {
   apiClient,
   checkBackendHealth,
   clearAuthToken,
+  resolveUserAvatarUrl,
   setAuthToken,
   setUnauthorizedHandler,
 } from '../services/apiClient';
+import { unregisterDevicePushNotifications } from '../services/pushNotifications';
 import {
   getStoredAuthToken,
   getStoredUser,
   setStoredUser,
 } from '../services/secureStorage';
 
-const hasNativeGoogleAuth = Boolean(
-  requireOptionalNativeModule('ExpoWebBrowser') &&
-    requireOptionalNativeModule('ExpoCrypto')
-);
+const hasWebGoogleAuth =
+  Platform.OS === 'web' &&
+  Boolean(
+    requireOptionalNativeModule('ExpoWebBrowser') &&
+      requireOptionalNativeModule('ExpoCrypto')
+  );
+
+function getNativeGoogleSignin():
+  | typeof import('@react-native-google-signin/google-signin')
+  | null {
+  if (Platform.OS === 'web') return null;
+  const hasNativeModule = Boolean(
+    NativeModules.RNGoogleSignin || TurboModuleRegistry.get('RNGoogleSignin')
+  );
+  if (!hasNativeModule) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@react-native-google-signin/google-signin') as typeof import('@react-native-google-signin/google-signin');
+  } catch {
+    return null;
+  }
+}
 
 export interface AuthUser {
   id?: string;
@@ -28,15 +48,33 @@ export interface AuthUser {
   email: string;
   role?: string;
   avatar?: string;
+  personalizations?: {
+    saveHistory?: boolean;
+    [key: string]: unknown;
+  };
 }
 
 interface AuthResponse {
+  id?: string;
+  _id?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+  avatar?: string;
+  personalizations?: AuthUser['personalizations'];
   token?: string;
   accessToken?: string;
   access_token?: string;
   resetToken?: string;
   user?: AuthUser;
   data?: {
+    id?: string;
+    _id?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+    avatar?: string;
+    personalizations?: AuthUser['personalizations'];
     token?: string;
     resetToken?: string;
     user?: AuthUser;
@@ -89,13 +127,28 @@ function extractAuthResult(res: AuthResponse, fallbackEmail?: string) {
     res.access_token ||
     res.data?.token ||
     null;
-  const rawUser = res.user || res.data?.user;
+  const nestedUser = res.user || res.data?.user;
+  const topLevelSource =
+    res.name || res.email || res.id || res._id
+      ? res
+      : res.data &&
+          (res.data.name || res.data.email || res.data.id || res.data._id)
+        ? res.data
+        : null;
+  const rawUser = nestedUser || topLevelSource;
+  const resolvedName =
+    typeof rawUser?.name === 'string' && rawUser.name.trim()
+      ? rawUser.name.trim()
+      : fallbackEmail?.split('@')[0] || 'User';
   const user: AuthUser | null = rawUser
     ? {
-        ...rawUser,
         id: rawUser.id || rawUser._id,
-        name: rawUser.name || fallbackEmail?.split('@')[0] || 'User',
+        _id: rawUser._id,
+        name: resolvedName,
         email: rawUser.email || fallbackEmail || '',
+        role: rawUser.role,
+        avatar: resolveUserAvatarUrl(rawUser.avatar) ?? undefined,
+        personalizations: rawUser.personalizations,
       }
     : fallbackEmail
       ? {
@@ -179,6 +232,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async (email: string, password: string) => {
+    clearAuthToken();
+    setUser(null);
+    setIsAuthenticated(false);
     const cleanEmail = email.trim().toLowerCase();
     const { data } = await apiClient.post<AuthResponse>('/auth/login', {
       email: cleanEmail,
@@ -188,10 +244,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (result.token) {
       setAuthToken(result.token);
     }
-    if (result.user) {
-      setUser(result.user);
-      void setStoredUser(result.user);
-    }
+    const nextUser: AuthUser = result.user || {
+      name: cleanEmail.split('@')[0] || 'User',
+      email: cleanEmail,
+    };
+    setUser(nextUser);
+    void setStoredUser(nextUser);
     setIsAuthenticated(true);
   };
 
@@ -202,6 +260,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     gender?: string;
     role?: string;
   }) => {
+    clearAuthToken();
+    setUser(null);
+    setIsAuthenticated(false);
     const cleanEmail = payload.email.trim().toLowerCase();
     const { data } = await apiClient.post<AuthResponse>('/auth/signup', {
       ...payload,
@@ -241,10 +302,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (result.token) {
       setAuthToken(result.token);
     }
-    if (result.user) {
-      setUser(result.user);
-      void setStoredUser(result.user);
-    }
+    const nextUser: AuthUser = result.user || {
+      name: cleanEmail.split('@')[0] || 'User',
+      email: cleanEmail,
+    };
+    setUser(nextUser);
+    void setStoredUser(nextUser);
     setIsAuthenticated(true);
   };
 
@@ -274,13 +337,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     newPassword: string;
   }) => {
     const cleanEmail = payload.email.trim().toLowerCase();
-    const { data: verifyData } = await apiClient.post<AuthResponse>(
-      '/auth/verify-reset-otp',
-      {
+    let verifyData: AuthResponse;
+    try {
+      const res = await apiClient.post<AuthResponse>('/auth/verify-reset-otp', {
         email: cleanEmail,
         otp: payload.otp.trim(),
-      }
-    );
+        newPassword: payload.newPassword,
+      });
+      verifyData = res.data;
+    } catch (err) {
+      console.warn('[ResetPassword] /auth/verify-reset-otp failed:', err);
+      throw err;
+    }
 
     const resetToken =
       verifyData?.resetToken ||
@@ -289,15 +357,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       verifyData?.data?.token;
 
     if (resetToken) {
-      const { data: resetData } = await apiClient.post<{ message?: string }>(
-        `/auth/reset-password/${encodeURIComponent(resetToken)}`,
-        {
-          newPassword: payload.newPassword,
-          password: payload.newPassword,
-          confirmPassword: payload.newPassword,
-        }
-      );
-      return resetData?.message || 'Password updated successfully.';
+      try {
+        const { data: resetData } = await apiClient.post<{ message?: string }>(
+          `/auth/reset-password/${encodeURIComponent(resetToken)}`,
+          {
+            newPassword: payload.newPassword,
+            password: payload.newPassword,
+            confirmPassword: payload.newPassword,
+          }
+        );
+        return resetData?.message || 'Password updated successfully.';
+      } catch (err) {
+        console.warn('[ResetPassword] /auth/reset-password/:token failed:', err);
+        throw err;
+      }
     }
 
     return verifyData?.message || 'Password updated successfully.';
@@ -312,14 +385,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       idToken?: string;
     }
   ) => {
-    const preferredToken = profileHint?.idToken || token;
-    const { data } = await apiClient.post<AuthResponse>('/auth/google', {
-      token: preferredToken,
-      access_token: token,
-      ...(profileHint?.idToken
-        ? { id_token: profileHint.idToken, idToken: profileHint.idToken }
-        : {}),
-    });
+    clearAuthToken();
+    setUser(null);
+    setIsAuthenticated(false);
+    let data: AuthResponse;
+    if (profileHint?.idToken) {
+      try {
+        const res = await apiClient.post<AuthResponse>('/auth/google', {
+          token: profileHint.idToken,
+          id_token: profileHint.idToken,
+          idToken: profileHint.idToken,
+          ...(token && token !== profileHint.idToken ? { access_token: token } : {}),
+        });
+        data = res.data;
+      } catch (idTokenErr) {
+        if (token && token !== profileHint.idToken) {
+          const fallbackRes = await apiClient.post<AuthResponse>('/auth/google', {
+            access_token: token,
+          });
+          data = fallbackRes.data;
+        } else {
+          throw idTokenErr;
+        }
+      }
+    } else {
+      const res = await apiClient.post<AuthResponse>('/auth/google', {
+        access_token: token,
+      });
+      data = res.data;
+    }
     const result = extractAuthResult(data, profileHint?.email);
     if (result.token) {
       setAuthToken(result.token);
@@ -347,9 +441,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    void unregisterDevicePushNotifications();
     clearAuthToken();
+    void setStoredUser(null);
     setUser(null);
     setIsAuthenticated(false);
+    const nativeGoogle = getNativeGoogleSignin();
+    if (nativeGoogle) {
+      void nativeGoogle.GoogleSignin.signOut().catch(() => {});
+    }
   };
 
   const updateLocalUser = (patch: Partial<AuthUser>) => {
@@ -362,34 +462,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  let googleRequest: unknown = null;
-  let googleResponse: unknown = null;
-  let googlePromptAsync: (() => Promise<unknown>) | null = null;
+  useEffect(() => {
+    const nativeGoogle = getNativeGoogleSignin();
+    if (nativeGoogle && ENV.googleClientId) {
+      nativeGoogle.GoogleSignin.configure({
+        webClientId: ENV.googleClientId,
+        ...(ENV.googleIosClientId ? { iosClientId: ENV.googleIosClientId } : {}),
+      });
+    }
+  }, []);
 
-  if (hasNativeGoogleAuth) {
+  let webGoogleRequest: unknown = null;
+  let webGoogleResponse: unknown = null;
+  let webGooglePromptAsync: (() => Promise<unknown>) | null = null;
+
+  if (hasWebGoogleAuth) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const Google = require('expo-auth-session/providers/google') as typeof import('expo-auth-session/providers/google');
     const webClientId = ENV.googleClientId || undefined;
-    const androidClientId = ENV.googleAndroidClientId || webClientId;
-    const iosClientId = ENV.googleIosClientId || webClientId;
-    const redirectUri = ENV.googleAndroidClientId
-      ? `com.googleusercontent.apps.${ENV.googleAndroidClientId.replace('.apps.googleusercontent.com', '')}:/oauthredirect`
-      : undefined;
 
     // eslint-disable-next-line react-hooks/rules-of-hooks
     const [req, res, prompt] = Google.useAuthRequest({
       webClientId,
-      androidClientId,
-      iosClientId,
-      redirectUri,
     });
-    googleRequest = req;
-    googleResponse = res;
-    googlePromptAsync = prompt;
+    webGoogleRequest = req;
+    webGoogleResponse = res;
+    webGooglePromptAsync = prompt;
   }
 
   useEffect(() => {
-    const currentRes = googleResponse as {
+    const currentRes = webGoogleResponse as {
       type?: string;
       authentication?: { accessToken?: string; idToken?: string };
       error?: { message?: string };
@@ -441,10 +543,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
           await googleLogin(accessToken || token, profileHint);
-          router.replace('/');
+          router.replace({ pathname: '/', params: { newChat: String(Date.now()) } });
         } catch (err) {
           const msg =
             err instanceof Error ? err.message : 'Google authentication failed.';
+          console.warn('[GoogleAuth] Backend verification failed:', {
+            hasIdToken: Boolean(idToken),
+            hasAccessToken: Boolean(accessToken),
+            error: msg,
+          });
           Alert.alert('Google Sign-In Error', msg);
         } finally {
           setGoogleLoading(false);
@@ -456,31 +563,93 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         currentRes.error?.message || 'Unable to complete Google Sign-In.'
       );
     }
-  }, [googleResponse]);
+  }, [webGoogleResponse]);
 
   const signInWithGoogle = async () => {
-    if (!hasNativeGoogleAuth) {
+    if (!ENV.googleClientId) {
+      Alert.alert(
+        'Google Sign-In',
+        'GOOGLE_WEB_CLIENT_ID is not configured in .env.'
+      );
+      return;
+    }
+
+    if (Platform.OS === 'web') {
+      if (!hasWebGoogleAuth || !webGoogleRequest || !webGooglePromptAsync) {
+        Alert.alert(
+          'Google Sign-In',
+          'Google OAuth is still initializing on web. Please try again.'
+        );
+        return;
+      }
+      await webGooglePromptAsync();
+      return;
+    }
+
+    const nativeGoogle = getNativeGoogleSignin();
+    if (!nativeGoogle) {
       Alert.alert(
         'Rebuild Required',
-        'Google Sign-In requires the new APK build with ExpoWebBrowser.'
+        'Native Google Sign-In requires a new APK/IPA build with @react-native-google-signin/google-signin.'
       );
       return;
     }
-    if (!ENV.googleAndroidClientId && !ENV.googleClientId) {
-      Alert.alert(
-        'Google Sign-In',
-        'Google Client ID is not configured in .env.'
-      );
-      return;
+
+    const { GoogleSignin, isErrorWithCode, statusCodes } = nativeGoogle;
+    try {
+      setGoogleLoading(true);
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      const response = await GoogleSignin.signIn();
+
+      if (response.type !== 'success') {
+        return;
+      }
+
+      const { idToken, user: gUser } = response.data;
+      let accessToken: string | undefined;
+      try {
+        const tokens = await GoogleSignin.getTokens();
+        accessToken = tokens.accessToken;
+      } catch {
+        // Optional access token
+      }
+
+      const token = idToken || accessToken;
+      if (!token) {
+        Alert.alert('Google Sign-In', 'No token returned by Google.');
+        return;
+      }
+
+      await googleLogin(accessToken || token, {
+        name: gUser.name ?? undefined,
+        email: gUser.email,
+        avatar: gUser.photo ?? undefined,
+        idToken: idToken ?? undefined,
+      });
+      router.replace({ pathname: '/', params: { newChat: String(Date.now()) } });
+    } catch (err) {
+      if (isErrorWithCode(err)) {
+        if (err.code === statusCodes.SIGN_IN_CANCELLED) {
+          return;
+        }
+        if (err.code === statusCodes.IN_PROGRESS) {
+          return;
+        }
+        if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+          Alert.alert(
+            'Google Play Services',
+            'Google Play Services is not available or outdated on this device.'
+          );
+          return;
+        }
+      }
+      const msg =
+        err instanceof Error ? err.message : 'Google authentication failed.';
+      console.warn('[NativeGoogleAuth] Sign-In failed:', msg, err);
+      Alert.alert('Google Sign-In Error', msg);
+    } finally {
+      setGoogleLoading(false);
     }
-    if (!googleRequest || !googlePromptAsync) {
-      Alert.alert(
-        'Google Sign-In',
-        'Google OAuth is still initializing. Please try again.'
-      );
-      return;
-    }
-    await googlePromptAsync();
   };
 
   return (

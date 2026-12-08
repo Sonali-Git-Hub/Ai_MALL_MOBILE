@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,15 +8,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { AiMallLogo } from '../components/AiMallLogo';
+import { router, useFocusEffect } from 'expo-router';
+import { AisaLogo } from '../components/AisaLogo';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
+import { GoogleLogo } from '../components/GoogleLogo';
+import { LegalPoliciesModal, LegalTab } from '../components/LegalPoliciesModal';
 import { useAuth } from '../context/AuthContext';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
 
@@ -50,7 +52,25 @@ export default function SignupScreen() {
   const [otpCode, setOtpCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTab>('terms');
+  const [legalModalVisible, setLegalModalVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setStep('form');
+      setFullName('');
+      setEmail('');
+      setPassword('');
+      setOtpCode('');
+      setShowPassword(false);
+    }, [])
+  );
+
+  const openLegalTab = (tab: LegalTab) => {
+    setLegalTab(tab);
+    setLegalModalVisible(true);
+  };
 
   const handleCreateAccount = async () => {
     if (!fullName.trim() || !email.trim() || !password.trim()) {
@@ -83,7 +103,11 @@ export default function SignupScreen() {
           res.message || 'Please enter the verification code sent to your email.'
         );
       } else {
-        router.replace('/');
+        setFullName('');
+        setEmail('');
+        setPassword('');
+        setShowPassword(false);
+        router.replace({ pathname: '/', params: { newChat: String(Date.now()) } });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Signup failed.';
@@ -101,7 +125,7 @@ export default function SignupScreen() {
     try {
       setSubmitting(true);
       await verifyEmailOtp(email.trim(), otpCode.trim());
-      router.replace('/');
+      router.replace({ pathname: '/', params: { newChat: String(Date.now()) } });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Verification failed.';
       Alert.alert('Verification Error', msg);
@@ -151,14 +175,7 @@ export default function SignupScreen() {
               locations={[0, 0.5, 1]}
               style={styles.card}
             >
-              <View style={styles.decorCircle} />
-
-              <AiMallLogo size={44} />
-
-              <View style={styles.badgePill}>
-                <View style={styles.greenDot} />
-                <Text style={styles.badgeText}>SECURE AI ONBOARDING</Text>
-              </View>
+              <AisaLogo size={52} />
 
               <Text style={styles.title}>
                 {step === 'form' ? 'CREATE ACCOUNT' : 'VERIFY EMAIL'}
@@ -377,25 +394,45 @@ export default function SignupScreen() {
               </View>
 
               {/* Terms Checkbox */}
-              <TouchableOpacity
-                onPress={() => setAgreed((prev) => !prev)}
-                style={styles.termsRow}
-                activeOpacity={0.85}
-              >
-                <View
+              <View style={styles.termsRow}>
+                <TouchableOpacity
+                  onPress={() => setAgreed((prev) => !prev)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  activeOpacity={0.85}
                   style={[styles.checkbox, agreed && styles.checkboxChecked]}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: agreed }}
                 >
                   {agreed && (
                     <Ionicons name="checkmark" size={12} color="#FFFFFF" />
                   )}
-                </View>
+                </TouchableOpacity>
                 <Text style={styles.termsText}>
-                  I Agree To The{' '}
-                  <Text style={styles.termsLink}>Terms of Service</Text>,{' '}
-                  <Text style={styles.termsLink}>Privacy Policy</Text> &{' '}
-                  <Text style={styles.termsLink}>Cookie Policy</Text>
+                  <Text onPress={() => setAgreed((prev) => !prev)}>
+                    I Agree To The{' '}
+                  </Text>
+                  <Text
+                    style={styles.termsLink}
+                    onPress={() => openLegalTab('terms')}
+                  >
+                    Terms of Service
+                  </Text>
+                  <Text onPress={() => setAgreed((prev) => !prev)}>, </Text>
+                  <Text
+                    style={styles.termsLink}
+                    onPress={() => openLegalTab('privacy')}
+                  >
+                    Privacy Policy
+                  </Text>
+                  <Text onPress={() => setAgreed((prev) => !prev)}> &amp; </Text>
+                  <Text
+                    style={styles.termsLink}
+                    onPress={() => openLegalTab('cookies')}
+                  >
+                    Cookie Policy
+                  </Text>
                 </Text>
-              </TouchableOpacity>
+              </View>
 
               {/* Create Account CTA */}
               <TouchableOpacity
@@ -446,7 +483,7 @@ export default function SignupScreen() {
                     <ActivityIndicator size="small" color="#EA4335" />
                   ) : (
                     <>
-                      <Ionicons name="logo-google" size={15} color="#EA4335" />
+                      <GoogleLogo size={20} />
                       <Text style={styles.googleText}>Google</Text>
                     </>
                   )}
@@ -533,6 +570,12 @@ export default function SignupScreen() {
             </View>
           </TouchableOpacity>
         </Modal>
+
+        <LegalPoliciesModal
+          visible={legalModalVisible}
+          initialTab={legalTab}
+          onClose={() => setLegalModalVisible(false)}
+        />
       </SafeAreaView>
     </LinearGradient>
   );
@@ -572,39 +615,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 20,
     elevation: 6,
-  },
-  decorCircle: {
-    position: 'absolute',
-    top: -28,
-    right: -28,
-    width: 112,
-    height: 112,
-    borderRadius: 56,
-    backgroundColor: 'rgba(196, 181, 253, 0.35)',
-  },
-  badgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(199, 210, 254, 0.7)',
-    marginTop: 8,
-  },
-  greenDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#10B981',
-  },
-  badgeText: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: '#4338CA',
-    letterSpacing: 0.9,
   },
   title: {
     fontSize: 20,

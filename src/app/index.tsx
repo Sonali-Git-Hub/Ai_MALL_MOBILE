@@ -2,27 +2,59 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Clipboard,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioStream,
+} from 'expo-audio';
+import * as ImagePicker from 'expo-image-picker';
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import { router, useLocalSearchParams } from 'expo-router';
 import { AppHeader } from '../components/AppHeader';
-import { AiMallLogo } from '../components/AiMallLogo';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
+import { ensureDeviceFolderPermission } from '../components/DeviceFolderPermissionModal';
+import { GoogleVoiceWave } from '../components/GoogleVoiceWave';
+import { LoginRequiredModal } from '../components/LoginRequiredModal';
+import { MarkdownMessage } from '../components/MarkdownMessage';
 import { COLORS, SUGGESTIONS } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
-import { useMultimodalTools } from '../hooks/useMultimodalTools';
+import { useTheme } from '../context/ThemeContext';
+import {
+  getSpeechNormalizedLevel,
+  hasSpeechEnergy,
+  pcmInt16ToWavDataUri,
+} from '../utils/audioWav';
+import { dismissKeyboardOnOutsideTap } from '../utils/keyboardDismiss';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const SUGGESTION_ICONS: Record<string, IoniconName> = {
+  'Help me write an email': 'mail-outline',
+  'Create a business plan': 'briefcase-outline',
+  'Explain something simply': 'bulb-outline',
+  'Help me solve a problem': 'extension-puzzle-outline',
+};
+import { API_BASE_URL } from '../constants/env';
 import {
   ChatSession,
   deleteChatMessage,
@@ -31,13 +63,224 @@ import {
   getChatSessions,
   renameChatSession,
   sendChatMessage,
+  shareChatSession,
+  submitMessageFeedback,
+  voiceApi,
 } from '../services/aiMallApi';
+
+interface ChatBranchVersion {
+  id: string;
+  branchMessages: ChatMessage[];
+  createdAt: number;
+}
 
 interface ChatMessage {
   id: string;
   backendId?: string;
   role: 'user' | 'assistant';
   text: string;
+  versions?: ChatBranchVersion[];
+  attachment?: {
+    kind: 'image' | 'document';
+    name: string;
+    uri: string;
+  };
+}
+
+interface AttachedItem {
+  kind: 'image' | 'document';
+  name: string;
+  uri: string;
+  mimeType: string;
+  base64Data: string;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const AISA_LOGO = require('../../assets/aisa-logo.png');
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  Clipboard.setString(text);
+}
+
+function resolveDeviceLocale(): string {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.language) {
+      return navigator.language;
+    }
+    const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+    if (intlLocale) return intlLocale;
+  } catch {
+    // Fallback below
+  }
+  return 'en-US';
+}
+
+function composeVoiceTranscript(
+  prefix: string,
+  committed: string,
+  current: string
+): string {
+  return [prefix, committed, current]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+interface WebSpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: {
+    results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
+  }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+function getSpeechRecognitionModule():
+  | typeof import('expo-speech-recognition').ExpoSpeechRecognitionModule
+  | null {
+  if (Platform.OS === 'web') return null;
+  if (!requireOptionalNativeModule('ExpoSpeechRecognition')) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('expo-speech-recognition') as typeof import('expo-speech-recognition');
+    return mod.ExpoSpeechRecognitionModule;
+  } catch {
+    return null;
+  }
+}
+
+function getDocumentPickerModule(): typeof import('expo-document-picker') | null {
+  const available =
+    Platform.OS === 'web' ||
+    Boolean(requireOptionalNativeModule('ExpoDocumentPicker'));
+  if (!available) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-document-picker') as typeof import('expo-document-picker');
+  } catch {
+    return null;
+  }
+}
+
+async function uriToBase64(uri: string): Promise<string> {
+  const response = await fetch(uri);
+  const blob = await response.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read selected file.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function formatReadableMath(text: string): string {
+  return text
+    .replace(/\\text\{([^}]*)\}/g, '$1')
+    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
+    .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+    .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\pm/g, '±')
+    .replace(/\\neq/g, '≠')
+    .replace(/\\leq/g, '≤')
+    .replace(/\\geq/g, '≥')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\infty/g, '∞')
+    .replace(/\\pi/g, 'π')
+    .replace(/\\theta/g, 'θ')
+    .replace(/\\alpha/g, 'α')
+    .replace(/\\beta/g, 'β')
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³')
+    .replace(/\\([()[\]])/g, '')
+    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
+    .replace(/\$([^$\n]*[×÷±≠≤≥≈√π^=_+\-*/][^$\n]*)\$/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
+function TypingDotsBubble({ dotColor }: { dotColor: string }) {
+  const dot1 = useRef(new Animated.Value(0.3)).current;
+  const dot2 = useRef(new Animated.Value(0.3)).current;
+  const dot3 = useRef(new Animated.Value(0.3)).current;
+
+  useEffect(() => {
+    const createPulse = (anim: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, {
+            toValue: 1,
+            duration: 320,
+            useNativeDriver: true,
+          }),
+          Animated.timing(anim, {
+            toValue: 0.3,
+            duration: 320,
+            useNativeDriver: true,
+          }),
+          Animated.delay(Math.max(0, 480 - delay)),
+        ])
+      );
+
+    const a1 = createPulse(dot1, 0);
+    const a2 = createPulse(dot2, 160);
+    const a3 = createPulse(dot3, 320);
+    a1.start();
+    a2.start();
+    a3.start();
+
+    return () => {
+      a1.stop();
+      a2.stop();
+      a3.stop();
+    };
+  }, [dot1, dot2, dot3]);
+
+  return (
+    <View style={[styles.messageRow, styles.messageRowAssistant, styles.typingRow]}>
+      <Image
+        source={AISA_LOGO}
+        style={styles.typingLogo}
+        resizeMode="contain"
+        accessibilityLabel="AISA thinking"
+      />
+      <View style={styles.typingBubble}>
+        {[dot1, dot2, dot3].map((anim, idx) => (
+          <Animated.View
+            key={`typing-dot-${idx}`}
+            style={[
+              styles.typingDot,
+              {
+                backgroundColor: dotColor,
+                opacity: anim,
+                transform: [
+                  {
+                    scale: anim.interpolate({
+                      inputRange: [0.3, 1],
+                      outputRange: [0.85, 1.18],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ))}
+      </View>
+    </View>
+  );
 }
 
 /**
@@ -46,9 +289,13 @@ interface ChatMessage {
  */
 export default function ChatScreen() {
   const { width } = useWindowDimensions();
-  const { user } = useAuth();
-  const { busyTool, generateImage, runVoice } = useMultimodalTools();
-  const params = useLocalSearchParams<{ initialPrompt?: string }>();
+  const { user, isAuthenticated } = useAuth();
+  const { colors } = useTheme();
+  const params = useLocalSearchParams<{
+    initialPrompt?: string;
+    sessionId?: string;
+    newChat?: string;
+  }>();
 
   const [inputText, setInputText] = useState('');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -59,8 +306,122 @@ export default function ChatScreen() {
   const [renameText, setRenameText] = useState('');
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [attachment, setAttachment] = useState<AttachedItem | null>(null);
   const [sending, setSending] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [feedbackMap, setFeedbackMap] = useState<
+    Record<string, 'thumbs_up' | 'thumbs_down'>
+  >({});
+  const [versionsModalState, setVersionsModalState] = useState<{
+    versions: ChatBranchVersion[];
+    prefixMessages: ChatMessage[];
+    selectedIndex: number;
+  } | null>(null);
+  const [loginPromptAction, setLoginPromptAction] = useState<string | null>(null);
+  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const isRecordingRef = useRef(false);
+  const voiceSessionSeqRef = useRef(0);
+  const voicePrefixRef = useRef('');
+  const committedTranscriptRef = useRef('');
+  const latestWindowTranscriptRef = useRef('');
+  const pcmChunksRef = useRef<Uint8Array[]>([]);
+  const pcmBytesCountRef = useRef(0);
+  const lastTranscribedBytesRef = useRef(0);
+  const hasSpeechInWindowRef = useRef(false);
+  const hasSpeechInSessionRef = useRef(false);
+  const silentChunksRef = useRef(0);
+  const autoStoppingVoiceRef = useRef(false);
+  const liveTranscribeInFlightRef = useRef(false);
+  const liveTranscribeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const runLiveTranscriptionPassRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const finishAudioStreamVoiceRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const webRecognitionRef = useRef<WebSpeechRecognitionInstance | null>(null);
+  const usingNativeSpeechRef = useRef(false);
+  const usingAudioRecorderFallbackRef = useRef(false);
+  const voiceLevelAnim = useRef(new Animated.Value(0)).current;
+  const streamMetaRef = useRef({ sampleRate: 16000, channels: 1 });
+  const { stream: audioStream } = useAudioStream({
+    sampleRate: 16000,
+    channels: 1,
+    encoding: 'int16',
+    onBuffer: (buffer) => {
+      if (!isRecordingRef.current) return;
+      if (!buffer.data || buffer.data.byteLength === 0) return;
+      const sampleRate = buffer.sampleRate || 16000;
+      const channels = buffer.channels || 1;
+      streamMetaRef.current = { sampleRate, channels };
+      const chunkCopy = new Uint8Array(buffer.data).slice();
+      const hasSpeech = hasSpeechEnergy(buffer.data);
+
+      const level = getSpeechNormalizedLevel(buffer.data);
+      Animated.timing(voiceLevelAnim, {
+        toValue: level,
+        duration: 85,
+        useNativeDriver: false,
+      }).start();
+
+      if (hasSpeech) {
+        pcmChunksRef.current.push(chunkCopy);
+        pcmBytesCountRef.current += chunkCopy.byteLength;
+        hasSpeechInWindowRef.current = true;
+        hasSpeechInSessionRef.current = true;
+        silentChunksRef.current = 0;
+      } else {
+        silentChunksRef.current += 1;
+        if (!hasSpeechInSessionRef.current) {
+          // Keep only a short ~200ms pre-roll before user starts speaking so STT never receives long leading silence
+          pcmChunksRef.current.push(chunkCopy);
+          if (pcmChunksRef.current.length > 2) {
+            pcmChunksRef.current.shift();
+          }
+          pcmBytesCountRef.current = pcmChunksRef.current.reduce(
+            (sum, item) => sum + item.byteLength,
+            0
+          );
+        } else {
+          pcmChunksRef.current.push(chunkCopy);
+          pcmBytesCountRef.current += chunkCopy.byteLength;
+        }
+      }
+
+      // Google-style end-of-speech auto-stop after ~1.4s of silence following speech,
+      // or ~6s of initial silence when the user hasn't spoken yet.
+      if (!autoStoppingVoiceRef.current) {
+        const shouldAutoStop =
+          (hasSpeechInSessionRef.current && silentChunksRef.current >= 14) ||
+          (!hasSpeechInSessionRef.current && silentChunksRef.current >= 60);
+        if (shouldAutoStop) {
+          autoStoppingVoiceRef.current = true;
+          void finishAudioStreamVoiceRef.current();
+          return;
+        }
+      }
+
+      const minDeltaBytes = Math.floor(sampleRate * channels * 2 * 0.45);
+      if (
+        !liveTranscribeInFlightRef.current &&
+        hasSpeechInWindowRef.current &&
+        pcmBytesCountRef.current - lastTranscribedBytesRef.current >= minDeltaBytes
+      ) {
+        void runLiveTranscriptionPassRef.current();
+      }
+    },
+  });
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  const lastLoadedSessionRef = useRef<string | null>(null);
+  const lastNewChatRef = useRef<string | null>(null);
+  const accountKey =
+    isAuthenticated && user
+      ? `auth:${String(user.id || user._id || user.email || 'user').trim().toLowerCase()}`
+      : 'guest';
+  const prevAccountKeyRef = useRef<string>(accountKey);
+  const activeAccountKeyRef = useRef<string>(accountKey);
+  activeAccountKeyRef.current = accountKey;
 
   const isCompact = width < 360;
   const maxContentWidth = Math.min(width - 32, 520);
@@ -71,21 +432,192 @@ export default function ChatScreen() {
     }
   }, [params.initialPrompt]);
 
+  useEffect(() => {
+    if (!params.newChat || params.newChat === lastNewChatRef.current) return;
+    lastNewChatRef.current = params.newChat;
+    lastLoadedSessionRef.current = null;
+    setActiveSessionId(null);
+    setMessages([]);
+    setInputText('');
+    setAttachment(null);
+    setEditingMessageId(null);
+    setFeedbackMap({});
+    setVersionsModalState(null);
+    setCopiedMessageId(null);
+  }, [params.newChat]);
+
+  useEffect(() => {
+    const sid = params.sessionId?.trim();
+    if (!sid || !isAuthenticated || !user || sid === lastLoadedSessionRef.current) return;
+    const reqAccountKey = accountKey;
+    lastLoadedSessionRef.current = sid;
+    (async () => {
+      try {
+        const res = await getChatSessionMessages(sid);
+        if (activeAccountKeyRef.current !== reqAccountKey) return;
+        setActiveSessionId(res.sessionId);
+        setMessages(
+          res.messages.map((m, idx) => ({
+            id: m._id || m.id || `msg-${idx}-${Date.now()}`,
+            backendId: m._id || m.id,
+            role: m.role,
+            text: m.content || m.text || m.message || '',
+          }))
+        );
+      } catch {
+        // Ignore if session cannot be loaded
+      }
+    })();
+  }, [accountKey, isAuthenticated, params.sessionId, user]);
+
   const loadSessions = useCallback(async () => {
+    if (!isAuthenticated) {
+      setSessions([]);
+      return;
+    }
+    const reqAccountKey = activeAccountKeyRef.current;
     try {
       setLoadingSessions(true);
       const list = await getChatSessions();
+      if (activeAccountKeyRef.current !== reqAccountKey) return;
       setSessions(list);
     } catch {
       // Non-blocking session list refresh
     } finally {
       setLoadingSessions(false);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     loadSessions();
-  }, [loadSessions, user]);
+  }, [loadSessions, accountKey]);
+
+  const stopLiveVoiceCapture = useCallback(() => {
+    voiceSessionSeqRef.current += 1;
+    if (liveTranscribeTimerRef.current) {
+      clearInterval(liveTranscribeTimerRef.current);
+      liveTranscribeTimerRef.current = null;
+    }
+    if (usingNativeSpeechRef.current) {
+      usingNativeSpeechRef.current = false;
+      const speechMod = getSpeechRecognitionModule();
+      if (speechMod) {
+        try {
+          speechMod.stop();
+        } catch {
+          // Ignore stop errors
+        }
+      }
+    }
+    if (webRecognitionRef.current) {
+      try {
+        webRecognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      webRecognitionRef.current = null;
+    }
+    if (Platform.OS !== 'web' && isRecordingRef.current) {
+      try {
+        audioStream.stop();
+      } catch {
+        // Ignore stream stop errors
+      }
+    }
+    voiceLevelAnim.setValue(0);
+    isRecordingRef.current = false;
+    setIsRecording(false);
+  }, [audioStream, voiceLevelAnim]);
+
+  useEffect(() => {
+    if (prevAccountKeyRef.current === accountKey) return;
+    prevAccountKeyRef.current = accountKey;
+    stopLiveVoiceCapture();
+    lastLoadedSessionRef.current = null;
+    lastNewChatRef.current = null;
+    setActiveSessionId(null);
+    setMessages([]);
+    setSessions([]);
+    setInputText('');
+    setAttachment(null);
+    setEditingMessageId(null);
+    setFeedbackMap({});
+    setVersionsModalState(null);
+    setCopiedMessageId(null);
+    setLoginPromptAction(null);
+    setSending(false);
+    if (params.sessionId || params.initialPrompt || params.newChat) {
+      router.setParams({
+        sessionId: undefined,
+        initialPrompt: undefined,
+        newChat: undefined,
+      });
+    }
+  }, [accountKey, params.initialPrompt, params.newChat, params.sessionId, stopLiveVoiceCapture]);
+
+  useEffect(() => {
+    const speechMod = getSpeechRecognitionModule();
+    if (!speechMod) return;
+
+    const resultSub = speechMod.addListener('result', (event) => {
+      if (!usingNativeSpeechRef.current) return;
+      const transcript = event.results?.[0]?.transcript || '';
+      if (transcript) {
+        setInputText(
+          composeVoiceTranscript(voicePrefixRef.current, '', transcript)
+        );
+      }
+    });
+
+    const volumeSub = speechMod.addListener('volumechange', (event) => {
+      if (!usingNativeSpeechRef.current) return;
+      // Native volume ranges roughly -2..10; normalize to 0..1
+      const normalized = Math.min(1, Math.max(0, (event.value + 1) / 10));
+      Animated.timing(voiceLevelAnim, {
+        toValue: normalized,
+        duration: 85,
+        useNativeDriver: false,
+      }).start();
+    });
+
+    const endSub = speechMod.addListener('end', () => {
+      if (!usingNativeSpeechRef.current) return;
+      usingNativeSpeechRef.current = false;
+      isRecordingRef.current = false;
+      voiceLevelAnim.setValue(0);
+      setIsRecording(false);
+    });
+
+    const errorSub = speechMod.addListener('error', (event) => {
+      if (!usingNativeSpeechRef.current) return;
+      usingNativeSpeechRef.current = false;
+      isRecordingRef.current = false;
+      voiceLevelAnim.setValue(0);
+      setIsRecording(false);
+      if (event.error !== 'aborted' && event.error !== 'no-speech') {
+        Alert.alert(
+          'Voice Input Error',
+          event.message || 'Speech recognition failed. Please try again.'
+        );
+      }
+    });
+
+    return () => {
+      resultSub.remove();
+      volumeSub.remove();
+      endSub.remove();
+      errorSub.remove();
+    };
+  }, [voiceLevelAnim]);
+
+  useEffect(() => {
+    return () => {
+      stopLiveVoiceCapture();
+      if (copyResetTimerRef.current) {
+        clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, [stopLiveVoiceCapture]);
 
   const handleOpenSession = async (session: ChatSession) => {
     const sid = session.sessionId || session._id || session.id;
@@ -172,36 +704,277 @@ export default function ChatScreen() {
     ]);
   };
 
+  const handleCopyMessage = async (msg: ChatMessage) => {
+    if (!msg.text) return;
+    try {
+      await copyTextToClipboard(msg.text);
+      setCopiedMessageId(msg.id);
+      if (copyResetTimerRef.current) {
+        clearTimeout(copyResetTimerRef.current);
+      }
+      copyResetTimerRef.current = setTimeout(() => {
+        setCopiedMessageId((prev) => (prev === msg.id ? null : prev));
+      }, 1800);
+    } catch {
+      Alert.alert('Copy Error', 'Unable to copy text to clipboard.');
+    }
+  };
+
+  const handleEditMessage = (msg: ChatMessage) => {
+    if (!requireLoginPrompt('edit your message')) return;
+    if (editingMessageId === msg.id) {
+      setEditingMessageId(null);
+      setInputText('');
+      return;
+    }
+    setEditingMessageId(msg.id);
+    setInputText(msg.text);
+    setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 60);
+  };
+
+  const handleOpenVersionsModal = (msg: ChatMessage) => {
+    const versions = msg.versions;
+    if (!versions || versions.length === 0) return;
+    const msgIdx = messages.findIndex((m) => m.id === msg.id);
+    const currentBranch = msgIdx >= 0 ? messages.slice(msgIdx) : [msg];
+    const allVersions: ChatBranchVersion[] = [
+      ...versions,
+      {
+        id: msg.id,
+        branchMessages: currentBranch.map((m, idx) =>
+          idx === 0 ? { ...m, versions: undefined } : m
+        ),
+        createdAt: Date.now(),
+      },
+    ];
+    setVersionsModalState({
+      versions: allVersions,
+      prefixMessages: msgIdx > 0 ? messages.slice(0, msgIdx) : [],
+      selectedIndex: 0,
+    });
+  };
+
+  const handleBranchInNewChat = () => {
+    if (!versionsModalState) return;
+    const selected = versionsModalState.versions[versionsModalState.selectedIndex];
+    if (!selected) return;
+    const cleanBranch = selected.branchMessages.map((m) => ({
+      ...m,
+      backendId: undefined,
+      versions: undefined,
+    }));
+    const cleanPrefix = versionsModalState.prefixMessages.map((m) => ({
+      ...m,
+      backendId: undefined,
+      versions: undefined,
+    }));
+    setActiveSessionId(null);
+    setEditingMessageId(null);
+    setInputText('');
+    setAttachment(null);
+    setMessages([...cleanPrefix, ...cleanBranch]);
+    setVersionsModalState(null);
+  };
+
+  const handleShareMessage = async (msg: ChatMessage) => {
+    if (!msg.text) return;
+    try {
+      await Share.share({ message: msg.text });
+    } catch {
+      // Ignore canceled or unavailable share actions
+    }
+  };
+
+  const handleShareConversation = async () => {
+    if (messages.length === 0) return;
+    const activeSession = sessions.find(
+      (s) => (s.sessionId || s._id || s.id) === activeSessionId
+    );
+    const title =
+      activeSession?.title?.trim() ||
+      messages.find((m) => m.role === 'user')?.text.trim().slice(0, 48) ||
+      'AISA™ Chat';
+    const sid =
+      activeSessionId ||
+      `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    let shareUrl = `${API_BASE_URL}/chat/shared/${encodeURIComponent(sid)}`;
+    try {
+      const res = await shareChatSession(
+        sid,
+        messages.map((m) => ({ role: m.role, content: m.text })),
+        title
+      );
+      if (!activeSessionId) {
+        setActiveSessionId(sid);
+      }
+      if (res.shareUrl) {
+        shareUrl = res.shareUrl;
+      }
+    } catch {
+      // Fallback to direct session share URL if share endpoint is unreachable
+    }
+
+    try {
+      await Share.share(
+        Platform.OS === 'ios'
+          ? { title, url: shareUrl }
+          : { title, message: shareUrl }
+      );
+    } catch {
+      // Ignore canceled or unavailable share actions
+    }
+  };
+
+  const handleFeedbackMessage = (
+    msg: ChatMessage,
+    type: 'thumbs_up' | 'thumbs_down'
+  ) => {
+    const isSame = feedbackMap[msg.id] === type;
+    setFeedbackMap((prev) => {
+      const next = { ...prev };
+      if (isSame) {
+        delete next[msg.id];
+      } else {
+        next[msg.id] = type;
+      }
+      return next;
+    });
+    if (!isSame) {
+      const msgIndex = messages.findIndex((m) => m.id === msg.id);
+      let precedingPrompt = '';
+      for (let i = msgIndex - 1; i >= 0; i -= 1) {
+        if (messages[i]?.role === 'user' && messages[i]?.text) {
+          precedingPrompt = messages[i].text;
+          break;
+        }
+      }
+      void submitMessageFeedback({
+        sessionId: activeSessionId || 'chat-local',
+        messageId: msg.backendId || msg.id,
+        type,
+        prompt: precedingPrompt || undefined,
+        responseText: msg.text || undefined,
+        userName: user?.name || undefined,
+        userEmail: user?.email || undefined,
+      }).catch((err) => {
+        console.warn('[Feedback] Failed to send feedback:', err);
+      });
+    }
+  };
+
+  const requireLoginPrompt = (actionLabel: string): boolean => {
+    if (isAuthenticated) return true;
+    setLoginPromptAction(actionLabel);
+    return false;
+  };
+
   const sendMessage = async (overrideText?: string) => {
-    const trimmed = (overrideText ?? inputText).trim();
-    if (!trimmed || sending) return;
+    if (!requireLoginPrompt('chat with AISA™')) return;
+    if (isRecordingRef.current) {
+      stopLiveVoiceCapture();
+      if (usingAudioRecorderFallbackRef.current) {
+        usingAudioRecorderFallbackRef.current = false;
+        void audioRecorder.stop().catch(() => {});
+      }
+    }
+    const rawText = (overrideText ?? inputText).trim();
+    const currentAttachment = overrideText ? null : attachment;
+    if ((!rawText && !currentAttachment) || sending) return;
+
+    const effectivePrompt =
+      rawText ||
+      (currentAttachment?.kind === 'image'
+        ? 'Please analyze this photo and answer clearly based on what is shown.'
+        : `Please analyze this document (${currentAttachment?.name}) and summarize or answer based on its contents.`);
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
-      text: trimmed,
+      text: rawText || (currentAttachment?.kind === 'image' ? 'Analyze this photo' : `Analyze ${currentAttachment?.name}`),
+      attachment: currentAttachment
+        ? {
+            kind: currentAttachment.kind,
+            name: currentAttachment.name,
+            uri: currentAttachment.uri,
+          }
+        : undefined,
     };
 
-    const history = messages.map((m) => ({ role: m.role, content: m.text }));
-    setMessages((prev) => [...prev, userMsg]);
+    const editIdx =
+      !overrideText && editingMessageId
+        ? messages.findIndex((m) => m.id === editingMessageId)
+        : -1;
+
+    if (editIdx >= 0) {
+      const replacedBranch = messages.slice(editIdx);
+      const editedSource = replacedBranch[0];
+      const priorVersions = editedSource?.versions ?? [];
+      const snapshot: ChatBranchVersion = {
+        id: editedSource?.id || `ver-${Date.now()}`,
+        branchMessages: replacedBranch.map((m, idx) =>
+          idx === 0 ? { ...m, versions: undefined } : m
+        ),
+        createdAt: Date.now(),
+      };
+      userMsg.versions = [...priorVersions, snapshot];
+    }
+
+    const baseMessages = editIdx >= 0 ? messages.slice(0, editIdx) : messages;
+
+    const history = baseMessages.map((m) => ({ role: m.role, content: m.text }));
+    setMessages([...baseMessages, userMsg]);
     if (!overrideText) {
       setInputText('');
+      setAttachment(null);
+      if (editingMessageId) {
+        setEditingMessageId(null);
+      }
     }
     setSending(true);
+    const reqAccountKey = accountKey;
 
     try {
       const res = await sendChatMessage({
-        content: trimmed,
-        message: trimmed,
+        content: effectivePrompt,
+        message: effectivePrompt,
         sessionId: activeSessionId,
         history,
+        ...(currentAttachment?.kind === 'image'
+          ? {
+              image: [
+                {
+                  mimeType: currentAttachment.mimeType,
+                  base64Data: currentAttachment.base64Data,
+                },
+              ],
+            }
+          : {}),
+        ...(currentAttachment?.kind === 'document'
+          ? {
+              document: [
+                {
+                  name: currentAttachment.name,
+                  mimeType: currentAttachment.mimeType,
+                  base64Data: currentAttachment.base64Data,
+                },
+              ],
+            }
+          : {}),
       });
+      if (activeAccountKeyRef.current !== reqAccountKey) return;
       if (res.sessionId && res.sessionId !== activeSessionId) {
         setActiveSessionId(res.sessionId);
         void loadSessions();
       }
       setMessages((prev) => [
-        ...prev,
+        ...prev.map((m) =>
+          m.id === userMsg.id && res.userMessageId
+            ? { ...m, backendId: res.userMessageId }
+            : m
+        ),
         {
           id: res.messageId || `ai-${Date.now() + 1}`,
           backendId: res.messageId,
@@ -210,6 +983,7 @@ export default function ChatScreen() {
         },
       ]);
     } catch (err) {
+      if (activeAccountKeyRef.current !== reqAccountKey) return;
       const errText =
         err instanceof Error ? err.message : 'Unable to reach AI service.';
       setMessages((prev) => [
@@ -221,60 +995,422 @@ export default function ChatScreen() {
         },
       ]);
     } finally {
-      setSending(false);
+      if (activeAccountKeyRef.current === reqAccountKey) {
+        setSending(false);
+      }
     }
   };
 
-  const handleNewChat = () => {
-    setActiveSessionId(null);
-    setMessages([]);
-    setInputText('');
+  const pickPhoto = async (source: 'camera' | 'gallery') => {
+    try {
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permission Required', 'Camera permission is needed to take a photo.');
+          return;
+        }
+      } else {
+        const folderAllowed = await ensureDeviceFolderPermission();
+        if (!folderAllowed) return;
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permission Required', 'Gallery permission is needed to choose a photo.');
+          return;
+        }
+      }
+
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              quality: 0.75,
+              base64: true,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.75,
+              base64: true,
+            });
+
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      const base64Data = asset.base64 || (await uriToBase64(asset.uri));
+      setAttachment({
+        kind: 'image',
+        name: asset.fileName || 'Photo',
+        uri: asset.uri,
+        mimeType: asset.mimeType || 'image/jpeg',
+        base64Data,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load photo.';
+      Alert.alert('Photo Upload Error', msg);
+    }
+  };
+
+  const pickDocument = async () => {
+    const picker = getDocumentPickerModule();
+    if (!picker) {
+      Alert.alert(
+        'Update Required',
+        'Document picker requires the latest app build. Please rebuild/install the updated app.'
+      );
+      return;
+    }
+    const folderAllowed = await ensureDeviceFolderPermission();
+    if (!folderAllowed) return;
+    try {
+      const result = await picker.getDocumentAsync({
+        type: [
+          'application/pdf',
+          'text/*',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/json',
+        ],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const doc = result.assets[0];
+      if (doc.size && doc.size > 10 * 1024 * 1024) {
+        Alert.alert('File Too Large', 'Please choose a document under 10 MB.');
+        return;
+      }
+      const base64Data = await uriToBase64(doc.uri);
+      setAttachment({
+        kind: 'document',
+        name: doc.name || 'Document',
+        uri: doc.uri,
+        mimeType: doc.mimeType || 'application/pdf',
+        base64Data,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to read document.';
+      Alert.alert('Document Upload Error', msg);
+    }
   };
 
   const handleAttachment = () => {
-    Alert.alert('Multimodal Tools', 'Choose an AI Mall tool:', [
+    if (!requireLoginPrompt('upload files for analysis')) return;
+    Alert.alert('Upload to Analyze', 'Choose a photo or document:', [
+      { text: 'Take Photo', onPress: () => void pickPhoto('camera') },
+      { text: 'Choose Photo', onPress: () => void pickPhoto('gallery') },
+      { text: 'Upload Document', onPress: () => void pickDocument() },
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Generate Image (/api/image)',
-        onPress: async () => {
-          const prompt = inputText.trim() || 'A futuristic AI workspace';
-          try {
-            await generateImage(prompt);
-            Alert.alert('Image Request Sent', `Prompt: ${prompt}`);
-          } catch (err) {
-            const msg =
-              err instanceof Error ? err.message : 'Image tool unavailable.';
-            Alert.alert('Image Tool', msg);
-          }
-        },
-      },
-      {
-        text: 'PDF / Video / Voice Ready',
-        onPress: () =>
-          Alert.alert(
-            'API Endpoints Ready',
-            'Voice (/api/voice), Image (/api/image), Video (/api/video), and PDF (/api/pdf) services are wired in useMultimodalTools.'
-          ),
-      },
     ]);
   };
 
-  const handleMic = async () => {
+  const runLiveTranscriptionPass = useCallback(async () => {
+    const sessionSeq = voiceSessionSeqRef.current;
+    if (
+      !isRecordingRef.current ||
+      liveTranscribeInFlightRef.current ||
+      !hasSpeechInWindowRef.current
+    ) {
+      return;
+    }
+    const { sampleRate, channels } = streamMetaRef.current;
+    const bytesPerSecond = sampleRate * channels * 2;
+    // Wait for ~0.85s of speech on initial pass so multilingual auto-detection locks the spoken language cleanly
+    const minRequiredBytes =
+      lastTranscribedBytesRef.current === 0
+        ? Math.floor(bytesPerSecond * 0.85)
+        : Math.floor(bytesPerSecond * 0.45);
+    if (pcmBytesCountRef.current - lastTranscribedBytesRef.current < minRequiredBytes) {
+      return;
+    }
+
+    const chunksSnapshot = pcmChunksRef.current.slice();
+    const bytesSnapshot = pcmBytesCountRef.current;
+    liveTranscribeInFlightRef.current = true;
+
     try {
-      await runVoice({ action: 'status' });
-    } catch {
-      Alert.alert(
-        'Voice Input',
-        'Voice service (/api/voice) hook is connected and ready for audio input.'
+      const wavDataUri = pcmInt16ToWavDataUri(chunksSnapshot, sampleRate, channels);
+      const liveText = await voiceApi.transcribeAudioBase64(
+        wavDataUri,
+        'audio/wav',
+        'voice_live.wav'
       );
+
+      if (sessionSeq !== voiceSessionSeqRef.current || !isRecordingRef.current) {
+        return;
+      }
+
+      lastTranscribedBytesRef.current = bytesSnapshot;
+      if (liveText) {
+        latestWindowTranscriptRef.current = liveText;
+        setInputText(
+          composeVoiceTranscript(
+            voicePrefixRef.current,
+            committedTranscriptRef.current,
+            liveText
+          )
+        );
+
+        const maxWindowBytes = bytesPerSecond * 25;
+        if (bytesSnapshot >= maxWindowBytes) {
+          committedTranscriptRef.current = [
+            committedTranscriptRef.current,
+            liveText,
+          ]
+            .filter(Boolean)
+            .join(' ');
+          latestWindowTranscriptRef.current = '';
+          const remainingChunks = pcmChunksRef.current.slice(chunksSnapshot.length);
+          pcmChunksRef.current = remainingChunks;
+          pcmBytesCountRef.current = remainingChunks.reduce(
+            (sum, chunk) => sum + chunk.byteLength,
+            0
+          );
+          lastTranscribedBytesRef.current = 0;
+          hasSpeechInWindowRef.current = remainingChunks.some((chunk) =>
+            hasSpeechEnergy(chunk)
+          );
+        }
+      }
+    } catch {
+      // Non-fatal during interim pass; final pass on stop will retry
+    } finally {
+      liveTranscribeInFlightRef.current = false;
+      if (
+        sessionSeq === voiceSessionSeqRef.current &&
+        isRecordingRef.current &&
+        hasSpeechInWindowRef.current &&
+        pcmBytesCountRef.current - lastTranscribedBytesRef.current >= Math.floor(bytesPerSecond * 0.45)
+      ) {
+        void runLiveTranscriptionPassRef.current();
+      }
+    }
+  }, []);
+
+  runLiveTranscriptionPassRef.current = runLiveTranscriptionPass;
+
+  const finishAudioStreamVoice = useCallback(async () => {
+    if (!isRecordingRef.current) return;
+
+    const finalChunks = pcmChunksRef.current.slice();
+    const finalBytes = pcmBytesCountRef.current;
+    const hadSpeech = hasSpeechInWindowRef.current;
+    const hadUntranscribedAudio =
+      hadSpeech && finalBytes > lastTranscribedBytesRef.current && finalChunks.length > 0;
+    const { sampleRate, channels } = streamMetaRef.current;
+
+    stopLiveVoiceCapture();
+    const stopSeq = voiceSessionSeqRef.current;
+
+    if (!hadUntranscribedAudio) {
+      if (!committedTranscriptRef.current && !latestWindowTranscriptRef.current) {
+        Alert.alert('Voice Input', 'Could not detect speech. Please try again.');
+      }
+      return;
+    }
+
+    try {
+      setTranscribing(true);
+      const wavDataUri = pcmInt16ToWavDataUri(finalChunks, sampleRate, channels);
+      const finalText = await voiceApi.transcribeAudioBase64(
+        wavDataUri,
+        'audio/wav',
+        `voice_${Date.now()}.wav`
+      );
+      if (stopSeq !== voiceSessionSeqRef.current) return;
+      const resolvedSegment = finalText || latestWindowTranscriptRef.current;
+      if (resolvedSegment) {
+        setInputText(
+          composeVoiceTranscript(
+            voicePrefixRef.current,
+            committedTranscriptRef.current,
+            resolvedSegment
+          )
+        );
+      } else if (!committedTranscriptRef.current) {
+        Alert.alert('Voice Input', 'Could not detect speech. Please try again.');
+      }
+    } catch (err) {
+      if (!committedTranscriptRef.current && !latestWindowTranscriptRef.current) {
+        const msg = err instanceof Error ? err.message : 'Voice transcription failed.';
+        Alert.alert('Voice Input Error', msg);
+      }
+    } finally {
+      setTranscribing(false);
+    }
+  }, [stopLiveVoiceCapture]);
+
+  finishAudioStreamVoiceRef.current = finishAudioStreamVoice;
+
+  const handleMic = async () => {
+    if (!requireLoginPrompt('use voice input')) return;
+    if (transcribing) return;
+
+    if (isRecording) {
+      if (usingNativeSpeechRef.current || (Platform.OS === 'web' && webRecognitionRef.current)) {
+        stopLiveVoiceCapture();
+        return;
+      }
+
+      if (usingAudioRecorderFallbackRef.current) {
+        usingAudioRecorderFallbackRef.current = false;
+        try {
+          setIsRecording(false);
+          isRecordingRef.current = false;
+          setTranscribing(true);
+          await audioRecorder.stop();
+          const uri = audioRecorder.uri;
+          if (!uri) {
+            Alert.alert('Voice Input', 'No audio was recorded. Please try again.');
+            return;
+          }
+          const text = await voiceApi.transcribeAudio(uri);
+          if (text) {
+            setInputText((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+          } else {
+            Alert.alert('Voice Input', 'Could not detect speech. Please try again.');
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Voice transcription failed.';
+          Alert.alert('Voice Input Error', msg);
+        } finally {
+          setTranscribing(false);
+        }
+        return;
+      }
+
+      await finishAudioStreamVoice();
+      return;
+    }
+
+    if (Platform.OS === 'web') {
+      const win = globalThis as unknown as {
+        SpeechRecognition?: new () => WebSpeechRecognitionInstance;
+        webkitSpeechRecognition?: new () => WebSpeechRecognitionInstance;
+      };
+      const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (SpeechCtor) {
+        try {
+          voicePrefixRef.current = inputText.trim();
+          const recognition = new SpeechCtor();
+          recognition.continuous = false;
+          recognition.interimResults = true;
+          recognition.lang = resolveDeviceLocale();
+          recognition.onresult = (event) => {
+            let transcript = '';
+            for (let i = 0; i < event.results.length; i++) {
+              const res = event.results[i];
+              if (res?.[0]?.transcript) {
+                transcript += res[0].transcript;
+              }
+            }
+            setInputText(
+              composeVoiceTranscript(voicePrefixRef.current, '', transcript)
+            );
+          };
+          recognition.onerror = () => {
+            stopLiveVoiceCapture();
+          };
+          recognition.onend = () => {
+            if (isRecordingRef.current) {
+              isRecordingRef.current = false;
+              voiceLevelAnim.setValue(0);
+              setIsRecording(false);
+              webRecognitionRef.current = null;
+            }
+          };
+          webRecognitionRef.current = recognition;
+          isRecordingRef.current = true;
+          setIsRecording(true);
+          recognition.start();
+          return;
+        } catch {
+          webRecognitionRef.current = null;
+          isRecordingRef.current = false;
+          setIsRecording(false);
+        }
+      }
+    }
+
+    // Prefer Whisper-backed live audio stream on native so any spoken language is auto-detected
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Microphone Permission',
+          'Please allow microphone access in Settings to use voice input.'
+        );
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+
+      if (Platform.OS === 'web') {
+        usingAudioRecorderFallbackRef.current = true;
+        await audioRecorder.prepareToRecordAsync();
+        audioRecorder.record();
+        isRecordingRef.current = true;
+        setIsRecording(true);
+        return;
+      }
+
+      usingAudioRecorderFallbackRef.current = false;
+      voiceSessionSeqRef.current += 1;
+      voicePrefixRef.current = inputText.trim();
+      committedTranscriptRef.current = '';
+      latestWindowTranscriptRef.current = '';
+      pcmChunksRef.current = [];
+      pcmBytesCountRef.current = 0;
+      lastTranscribedBytesRef.current = 0;
+      hasSpeechInWindowRef.current = false;
+      hasSpeechInSessionRef.current = false;
+      silentChunksRef.current = 0;
+      autoStoppingVoiceRef.current = false;
+      liveTranscribeInFlightRef.current = false;
+
+      await audioStream.start();
+      isRecordingRef.current = true;
+      setIsRecording(true);
+      liveTranscribeTimerRef.current = setInterval(() => {
+        void runLiveTranscriptionPass();
+      }, 400);
+      return;
+    } catch (streamErr) {
+      stopLiveVoiceCapture();
+      const speechMod = getSpeechRecognitionModule();
+      if (speechMod) {
+        try {
+          const perm = await speechMod.requestPermissionsAsync();
+          if (perm.granted) {
+            voicePrefixRef.current = inputText.trim();
+            usingNativeSpeechRef.current = true;
+            isRecordingRef.current = true;
+            voiceLevelAnim.setValue(0.15);
+            setIsRecording(true);
+            speechMod.start({
+              lang: resolveDeviceLocale(),
+              interimResults: true,
+              continuous: false,
+              addsPunctuation: true,
+              maxAlternatives: 1,
+            });
+            return;
+          }
+        } catch {
+          usingNativeSpeechRef.current = false;
+          isRecordingRef.current = false;
+          setIsRecording(false);
+        }
+      }
+      const msg = streamErr instanceof Error ? streamErr.message : 'Unable to start voice recording.';
+      Alert.alert('Voice Input Error', msg);
     }
   };
 
-  const canSend = inputText.trim().length > 0 && !sending;
+  const canSend =
+    (inputText.trim().length > 0 || Boolean(attachment)) && !sending;
 
   return (
     <LinearGradient
-      colors={[COLORS.bgTop, COLORS.bgMid, COLORS.bgBottom]}
+      colors={[colors.bgTop, colors.bgMid, colors.bgBottom]}
       locations={[0, 0.55, 1]}
       style={styles.gradient}
     >
@@ -283,36 +1419,10 @@ export default function ChatScreen() {
           userName={
             user?.name ? `HI! ${user.name.toUpperCase()}` : 'HI! GUEST'
           }
+          onShareChat={
+            messages.length > 0 ? () => void handleShareConversation() : undefined
+          }
         />
-
-        <View style={styles.subHeader}>
-          <TouchableOpacity
-            onPress={() => {
-              void loadSessions();
-              setSessionsModalVisible(true);
-            }}
-            style={styles.newChatBtn}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel="Chat history"
-          >
-            <Ionicons name="time-outline" size={21} color={COLORS.textMuted} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleNewChat}
-            style={styles.newChatBtn}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel="Start new chat"
-          >
-            <Ionicons
-              name="chatbox-outline"
-              size={22}
-              color={COLORS.textMuted}
-            />
-          </TouchableOpacity>
-        </View>
 
         <KeyboardAvoidingView
           style={styles.flex}
@@ -323,39 +1433,59 @@ export default function ChatScreen() {
             <ScrollView
               contentContainerStyle={styles.welcomeScroll}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
             >
               <View
                 style={[styles.welcomeContainer, { maxWidth: maxContentWidth }]}
               >
-                <AiMallLogo size={isCompact ? 74 : 88} />
+                <Image
+                  source={AISA_LOGO}
+                  style={{
+                    width: isCompact ? 82 : 96,
+                    height: isCompact ? 82 : 96,
+                  }}
+                  resizeMode="contain"
+                  accessibilityLabel="AISA logo"
+                />
 
                 <Text
                   style={[
                     styles.welcomeTitle,
+                    { color: colors.textDark },
                     isCompact && styles.welcomeTitleCompact,
                   ]}
                 >
-                  Ai Mall Assistant
+                  AISA Assistant
                 </Text>
 
-                <Text style={styles.welcomeDesc}>Ai Mall Welcome Desc</Text>
+                <Text style={[styles.welcomeDesc, { color: colors.textMuted }]}>
+                  Your smart assistant for ideas, answers, and everyday tasks.
+                </Text>
 
                 <View style={styles.suggestionsList}>
                   {SUGGESTIONS.map((item) => (
                     <TouchableOpacity
                       key={item}
-                      style={styles.suggestionPill}
+                      style={[
+                        styles.suggestionPill,
+                        {
+                          backgroundColor: colors.suggestionBg,
+                          borderColor: colors.suggestionBorder,
+                        },
+                      ]}
                       onPress={() => sendMessage(item)}
                       activeOpacity={0.78}
                       accessibilityRole="button"
                     >
                       <Ionicons
-                        name="sparkles-outline"
+                        name={SUGGESTION_ICONS[item] ?? 'chatbubble-ellipses-outline'}
                         size={16}
-                        color={COLORS.primaryText}
+                        color={colors.primaryText}
                       />
-                      <Text style={styles.suggestionText}>{item}</Text>
+                      <Text style={[styles.suggestionText, { color: colors.primaryText }]}>
+                        {item}
+                      </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -367,43 +1497,178 @@ export default function ChatScreen() {
               data={messages}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.chatList}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               onContentSizeChange={() =>
                 listRef.current?.scrollToEnd({ animated: true })
               }
+              ListFooterComponent={
+                sending ? (
+                  <TypingDotsBubble dotColor={colors.primaryText} />
+                ) : undefined
+              }
               renderItem={({ item }) => {
                 const isUser = item.role === 'user';
-                return (
-                  <TouchableOpacity
-                    activeOpacity={0.9}
-                    onLongPress={() => handleDeleteSingleMessage(item)}
-                    style={[
-                      styles.messageRow,
-                      isUser ? styles.messageRowUser : styles.messageRowAssistant,
-                    ]}
+                const isCopied = copiedMessageId === item.id;
+                const isEditing = editingMessageId === item.id;
+                const rating = feedbackMap[item.id];
+                const bubble = (
+                  <View
+                    style={
+                      isUser
+                        ? [styles.userBubble, { backgroundColor: colors.primary }]
+                        : styles.assistantBubble
+                    }
                   >
-                    {!isUser && (
-                      <View style={styles.botBadge}>
-                        <AiMallLogo size={24} />
-                      </View>
-                    )}
-                    <View
-                      style={[
-                        styles.messageBubble,
-                        isUser ? styles.userBubble : styles.assistantBubble,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.messageText,
-                          isUser
-                            ? styles.userMessageText
-                            : styles.assistantMessageText,
-                        ]}
-                      >
+                    {item.attachment ? (
+                      item.attachment.kind === 'image' ? (
+                        <Image
+                          source={{ uri: item.attachment.uri }}
+                          style={styles.bubbleImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.bubbleDocBadge}>
+                          <Ionicons name="document-text-outline" size={14} color="#FFFFFF" />
+                          <Text style={styles.bubbleDocText} numberOfLines={1}>
+                            {item.attachment.name}
+                          </Text>
+                        </View>
+                      )
+                    ) : null}
+                    {isUser ? (
+                      <Text style={[styles.messageText, styles.userMessageText]}>
                         {item.text}
                       </Text>
-                    </View>
-                  </TouchableOpacity>
+                    ) : (
+                      <MarkdownMessage
+                        text={item.text}
+                        colors={colors}
+                        formatMath={formatReadableMath}
+                      />
+                    )}
+                  </View>
+                );
+
+                return (
+                  <View
+                    style={[
+                      styles.messageWrapper,
+                      isUser ? styles.messageWrapperUser : styles.messageWrapperAssistant,
+                    ]}
+                  >
+                    <TouchableOpacity
+                      activeOpacity={0.92}
+                      onLongPress={() => handleDeleteSingleMessage(item)}
+                      style={[
+                        styles.messageRow,
+                        isUser ? styles.messageRowUser : styles.messageRowAssistant,
+                      ]}
+                    >
+                      {bubble}
+                    </TouchableOpacity>
+
+                    {isUser ? (
+                      <View style={[styles.messageActionsRow, styles.messageActionsUser]}>
+                        <TouchableOpacity
+                          onPress={() => void handleCopyMessage(item)}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          style={styles.msgActionBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Copy prompt"
+                        >
+                          <Ionicons
+                            name={isCopied ? 'checkmark-outline' : 'copy-outline'}
+                            size={15}
+                            color={isCopied ? colors.primary : colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                        {item.versions && item.versions.length > 0 ? (
+                          <TouchableOpacity
+                            onPress={() => handleOpenVersionsModal(item)}
+                            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                            style={styles.msgActionBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel="View previous versions"
+                          >
+                            <MaterialCommunityIcons
+                              name="history"
+                              size={16}
+                              color={colors.textMuted}
+                            />
+                          </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity
+                          onPress={() => handleEditMessage(item)}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          style={styles.msgActionBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Edit prompt"
+                        >
+                          <Ionicons
+                            name="create-outline"
+                            size={15}
+                            color={isEditing ? colors.primary : colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <View style={[styles.messageActionsRow, styles.messageActionsAssistant]}>
+                        <TouchableOpacity
+                          onPress={() => void handleCopyMessage(item)}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          style={styles.msgActionBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Copy response"
+                        >
+                          <Ionicons
+                            name={isCopied ? 'checkmark-outline' : 'copy-outline'}
+                            size={15}
+                            color={isCopied ? colors.primary : colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => void handleShareMessage(item)}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          style={styles.msgActionBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Share response"
+                        >
+                          <Ionicons
+                            name="share-social-outline"
+                            size={15}
+                            color={colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleFeedbackMessage(item, 'thumbs_up')}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          style={styles.msgActionBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Like response"
+                        >
+                          <Ionicons
+                            name={rating === 'thumbs_up' ? 'thumbs-up' : 'thumbs-up-outline'}
+                            size={15}
+                            color={rating === 'thumbs_up' ? colors.primary : colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => handleFeedbackMessage(item, 'thumbs_down')}
+                          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                          style={styles.msgActionBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Dislike response"
+                        >
+                          <Ionicons
+                            name={rating === 'thumbs_down' ? 'thumbs-down' : 'thumbs-down-outline'}
+                            size={15}
+                            color={rating === 'thumbs_down' ? '#EF4444' : colors.textMuted}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
                 );
               }}
             />
@@ -411,27 +1676,93 @@ export default function ChatScreen() {
 
           {/* Bottom Ask AISA Input Bar */}
           <View style={styles.inputWrapper}>
-            <View style={styles.inputBar}>
+            {attachment ? (
+              <View
+                style={[
+                  styles.attachPreviewBar,
+                  {
+                    backgroundColor: colors.cardBg,
+                    borderColor: colors.cardBorder,
+                  },
+                ]}
+              >
+                {attachment.kind === 'image' ? (
+                  <Image
+                    source={{ uri: attachment.uri }}
+                    style={styles.attachThumb}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={[styles.attachDocIcon, { backgroundColor: colors.pillBg }]}>
+                    <Ionicons
+                      name="document-text-outline"
+                      size={18}
+                      color={colors.primaryText}
+                    />
+                  </View>
+                )}
+                <View style={styles.flex}>
+                  <Text
+                    style={[styles.attachPreviewTitle, { color: colors.textDark }]}
+                    numberOfLines={1}
+                  >
+                    {attachment.name}
+                  </Text>
+                  <Text style={[styles.attachPreviewSub, { color: colors.textMuted }]}>
+                    {attachment.kind === 'image'
+                      ? 'Photo ready to analyze'
+                      : 'Document ready to analyze'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setAttachment(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove attachment"
+                >
+                  <Ionicons name="close-circle" size={20} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            <View
+              style={[
+                styles.inputBar,
+                {
+                  backgroundColor: colors.cardBg,
+                  borderWidth: 1,
+                  borderColor: colors.cardBorder,
+                },
+              ]}
+            >
               <TouchableOpacity
                 onPress={handleAttachment}
-                disabled={Boolean(busyTool)}
                 style={styles.inputIconBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Add attachment"
+                accessibilityLabel="Upload photo or document"
               >
-                {busyTool ? (
-                  <ActivityIndicator size="small" color={COLORS.primary} />
-                ) : (
-                  <Ionicons name="add" size={24} color={COLORS.textDark} />
-                )}
+                <Ionicons name="add" size={24} color={colors.textDark} />
               </TouchableOpacity>
 
               <TextInput
+                ref={chatInputRef}
                 value={inputText}
-                onChangeText={setInputText}
-                placeholder="Ask AISA"
-                placeholderTextColor={COLORS.textSubtle}
-                style={styles.textInput}
+                onChangeText={(text) => {
+                  setInputText(text);
+                  if (!text.trim() && editingMessageId) {
+                    setEditingMessageId(null);
+                  }
+                }}
+                placeholder={
+                  isRecording
+                    ? 'Speak now — words appear here live...'
+                    : transcribing
+                      ? 'Finalizing voice...'
+                      : isAuthenticated
+                        ? 'Ask AISA'
+                        : 'Sign in to chat with AISA'
+                }
+                placeholderTextColor={colors.textSubtle}
+                style={[styles.textInput, { color: colors.textDark }]}
                 multiline
                 maxLength={2000}
                 returnKeyType="send"
@@ -440,15 +1771,22 @@ export default function ChatScreen() {
 
               <TouchableOpacity
                 onPress={handleMic}
+                disabled={transcribing}
                 style={styles.inputIconBtn}
                 accessibilityRole="button"
-                accessibilityLabel="Voice input"
+                accessibilityLabel={isRecording ? 'Stop recording' : 'Voice input'}
               >
-                <Ionicons
-                  name="mic-outline"
-                  size={22}
-                  color={COLORS.textMuted}
-                />
+                {transcribing ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : isRecording ? (
+                  <GoogleVoiceWave level={voiceLevelAnim} />
+                ) : (
+                  <Ionicons
+                    name="mic-outline"
+                    size={22}
+                    color={colors.textMuted}
+                  />
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -459,12 +1797,12 @@ export default function ChatScreen() {
                 accessibilityLabel="Send message"
               >
                 {sending ? (
-                  <ActivityIndicator size="small" color={COLORS.primary} />
+                  <ActivityIndicator size="small" color={colors.primary} />
                 ) : (
                   <Ionicons
                     name="paper-plane-outline"
                     size={20}
-                    color={canSend ? COLORS.primary : '#C4C1D1'}
+                    color={canSend ? colors.primary : colors.textSubtle}
                   />
                 )}
               </TouchableOpacity>
@@ -473,6 +1811,16 @@ export default function ChatScreen() {
         </KeyboardAvoidingView>
 
         {/* Chat Sessions History Modal */}
+        <LoginRequiredModal
+          visible={Boolean(loginPromptAction)}
+          actionLabel={loginPromptAction || 'continue'}
+          onClose={() => setLoginPromptAction(null)}
+          onSignIn={() => {
+            setLoginPromptAction(null);
+            router.push('/login');
+          }}
+        />
+
         <Modal
           visible={sessionsModalVisible}
           transparent
@@ -480,24 +1828,26 @@ export default function ChatScreen() {
           onRequestClose={() => setSessionsModalVisible(false)}
         >
           <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
+            <View style={[styles.modalCard, { backgroundColor: colors.cardBg }]}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Chat Sessions</Text>
+                <Text style={[styles.modalTitle, { color: colors.textDark }]}>
+                  Chat Sessions
+                </Text>
                 <TouchableOpacity
                   onPress={() => setSessionsModalVisible(false)}
                 >
-                  <Ionicons name="close" size={22} color="#334155" />
+                  <Ionicons name="close" size={22} color={colors.textMuted} />
                 </TouchableOpacity>
               </View>
 
               {loadingSessions ? (
                 <ActivityIndicator
                   size="small"
-                  color={COLORS.primary}
+                  color={colors.primary}
                   style={{ marginVertical: 20 }}
                 />
               ) : sessions.length === 0 ? (
-                <Text style={styles.emptySessions}>
+                <Text style={[styles.emptySessions, { color: colors.textMuted }]}>
                   No saved chat sessions yet.
                 </Text>
               ) : (
@@ -514,14 +1864,21 @@ export default function ChatScreen() {
                       <View
                         style={[
                           styles.sessionRow,
-                          isCurrent && styles.sessionRowActive,
+                          { borderColor: colors.cardBorder },
+                          isCurrent && {
+                            backgroundColor: colors.pillBg,
+                            borderColor: colors.suggestionBorder,
+                          },
                         ]}
                       >
                         <TouchableOpacity
                           onPress={() => handleOpenSession(item)}
                           style={styles.sessionTitleBtn}
                         >
-                          <Text style={styles.sessionTitle} numberOfLines={1}>
+                          <Text
+                            style={[styles.sessionTitle, { color: colors.textDark }]}
+                            numberOfLines={1}
+                          >
                             {item.title || 'Untitled Chat'}
                           </Text>
                         </TouchableOpacity>
@@ -536,7 +1893,7 @@ export default function ChatScreen() {
                           <Ionicons
                             name="pencil-outline"
                             size={16}
-                            color="#4F46E5"
+                            color={colors.primaryText}
                           />
                         </TouchableOpacity>
 
@@ -566,28 +1923,259 @@ export default function ChatScreen() {
           animationType="fade"
           onRequestClose={() => setRenameTarget(null)}
         >
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Rename Session</Text>
+          <View
+            style={styles.modalOverlay}
+            onTouchEnd={dismissKeyboardOnOutsideTap}
+          >
+            <View style={[styles.modalCard, { backgroundColor: colors.cardBg }]}>
+              <Text style={[styles.modalTitle, { color: colors.textDark }]}>
+                Rename Session
+              </Text>
               <TextInput
                 value={renameText}
                 onChangeText={setRenameText}
                 placeholder="Enter session title"
-                style={styles.renameInput}
+                placeholderTextColor={colors.textSubtle}
+                style={[
+                  styles.renameInput,
+                  {
+                    backgroundColor: colors.surfaceBg,
+                    borderColor: colors.borderLight,
+                    color: colors.textDark,
+                  },
+                ]}
               />
               <View style={styles.renameActions}>
                 <TouchableOpacity
                   onPress={() => setRenameTarget(null)}
-                  style={styles.renameCancelBtn}
+                  style={[
+                    styles.renameCancelBtn,
+                    { backgroundColor: colors.surfaceBg },
+                  ]}
                 >
-                  <Text style={styles.renameCancelText}>Cancel</Text>
+                  <Text style={[styles.renameCancelText, { color: colors.textMuted }]}>
+                    Cancel
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={handleConfirmRename}
-                  style={styles.renameSaveBtn}
+                  style={[styles.renameSaveBtn, { backgroundColor: colors.primary }]}
                 >
                   <Text style={styles.renameSaveText}>Save</Text>
                 </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Prompt & Output Versions Modal */}
+        <Modal
+          visible={Boolean(versionsModalState)}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setVersionsModalState(null)}
+        >
+          <View style={styles.modalOverlay}>
+            <View
+              style={[
+                styles.versionsModalCard,
+                {
+                  backgroundColor: colors.cardBg,
+                  borderColor: colors.cardBorder,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.versionsHeader,
+                  { borderBottomColor: colors.borderLight },
+                ]}
+              >
+                <Text style={[styles.versionsTitle, { color: colors.textDark }]}>
+                  Versions
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setVersionsModalState(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close versions"
+                >
+                  <Ionicons name="close" size={20} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                style={styles.versionsScroll}
+                contentContainerStyle={styles.versionsScrollContent}
+                showsVerticalScrollIndicator
+              >
+                {(
+                  versionsModalState?.versions[versionsModalState.selectedIndex]
+                    ?.branchMessages || []
+                ).map((verMsg) => {
+                  const isVerUser = verMsg.role === 'user';
+                  return (
+                    <View
+                      key={verMsg.id}
+                      style={[
+                        styles.versionsMsgWrap,
+                        isVerUser
+                          ? styles.messageWrapperUser
+                          : styles.messageWrapperAssistant,
+                      ]}
+                    >
+                      <View
+                        style={
+                          isVerUser
+                            ? [styles.userBubble, { backgroundColor: colors.primary }]
+                            : styles.assistantBubble
+                        }
+                      >
+                        {isVerUser ? (
+                          <Text style={[styles.messageText, styles.userMessageText]}>
+                            {verMsg.text}
+                          </Text>
+                        ) : (
+                          <MarkdownMessage
+                            text={verMsg.text}
+                            colors={colors}
+                            formatMath={formatReadableMath}
+                          />
+                        )}
+                      </View>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+
+              <View
+                style={[
+                  styles.versionsFooter,
+                  { borderTopColor: colors.borderLight },
+                ]}
+              >
+                <View style={styles.versionsStepper}>
+                  <TouchableOpacity
+                    disabled={!versionsModalState || versionsModalState.selectedIndex <= 0}
+                    onPress={() =>
+                      setVersionsModalState((prev) =>
+                        prev && prev.selectedIndex > 0
+                          ? { ...prev, selectedIndex: prev.selectedIndex - 1 }
+                          : prev
+                      )
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={styles.versionArrowBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Previous version"
+                  >
+                    <Ionicons
+                      name="chevron-back"
+                      size={17}
+                      color={
+                        !versionsModalState || versionsModalState.selectedIndex <= 0
+                          ? colors.textSubtle
+                          : colors.textDark
+                      }
+                    />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() =>
+                      setVersionsModalState((prev) =>
+                        prev && prev.versions.length > 1
+                          ? {
+                              ...prev,
+                              selectedIndex:
+                                (prev.selectedIndex + 1) % prev.versions.length,
+                            }
+                          : prev
+                      )
+                    }
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Switch version"
+                  >
+                    <Text style={[styles.versionLabelText, { color: colors.textDark }]}>
+                      Version {(versionsModalState?.selectedIndex ?? 0) + 1}
+                      {versionsModalState &&
+                      versionsModalState.versions.length > 1
+                        ? ` / ${versionsModalState.versions.length}`
+                        : ''}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    disabled={
+                      !versionsModalState ||
+                      versionsModalState.selectedIndex >=
+                        versionsModalState.versions.length - 1
+                    }
+                    onPress={() =>
+                      setVersionsModalState((prev) =>
+                        prev && prev.selectedIndex < prev.versions.length - 1
+                          ? { ...prev, selectedIndex: prev.selectedIndex + 1 }
+                          : prev
+                      )
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={styles.versionArrowBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Next version"
+                  >
+                    <Ionicons
+                      name="chevron-forward"
+                      size={17}
+                      color={
+                        !versionsModalState ||
+                        versionsModalState.selectedIndex >=
+                          versionsModalState.versions.length - 1
+                          ? colors.textSubtle
+                          : colors.textDark
+                      }
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.versionsActionCol}>
+                  <TouchableOpacity
+                    onPress={() => setVersionsModalState(null)}
+                    activeOpacity={0.82}
+                    style={[
+                      styles.versionSecondaryBtn,
+                      {
+                        backgroundColor: colors.surfaceBg,
+                        borderColor: colors.borderLight,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                  >
+                    <Text
+                      style={[
+                        styles.versionSecondaryText,
+                        { color: colors.textDark },
+                      ]}
+                    >
+                      Return to current version
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={handleBranchInNewChat}
+                    activeOpacity={0.85}
+                    style={[
+                      styles.versionPrimaryBtn,
+                      { backgroundColor: colors.primary },
+                    ]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.versionPrimaryText}>
+                      Branch in new chat
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
           </View>
@@ -683,55 +2271,148 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     gap: 12,
   },
+  messageWrapper: {
+    width: '100%',
+  },
+  messageWrapperUser: {
+    alignItems: 'flex-end',
+  },
+  messageWrapperAssistant: {
+    alignItems: 'flex-start',
+  },
   messageRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
+    maxWidth: '100%',
   },
   messageRowUser: {
     justifyContent: 'flex-end',
   },
   messageRowAssistant: {
+    width: '100%',
     justifyContent: 'flex-start',
   },
-  botBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: COLORS.white,
+  messageActionsRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+    marginTop: 4,
   },
-  messageBubble: {
-    maxWidth: '78%',
+  messageActionsUser: {
+    justifyContent: 'flex-end',
+    paddingRight: 4,
+  },
+  messageActionsAssistant: {
+    justifyContent: 'flex-start',
+    marginLeft: 0,
+  },
+  msgActionBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  userBubble: {
+    maxWidth: '82%',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 18,
-  },
-  userBubble: {
     backgroundColor: COLORS.primary,
     borderBottomRightRadius: 4,
   },
   assistantBubble: {
-    backgroundColor: COLORS.white,
-    borderBottomLeftRadius: 4,
-    borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    width: '100%',
+    paddingHorizontal: 2,
+    paddingVertical: 4,
+    backgroundColor: 'transparent',
   },
   messageText: {
     fontSize: 15,
-    lineHeight: 21,
+    lineHeight: 22,
   },
   userMessageText: {
     color: COLORS.white,
   },
   assistantMessageText: {
     color: COLORS.textDark,
+    lineHeight: 23,
+  },
+  typingRow: {
+    marginTop: 4,
+    alignItems: 'center',
+    gap: 8,
+  },
+  typingLogo: {
+    width: 28,
+    height: 28,
+  },
+  typingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 10,
+  },
+  typingDot: {
+    width: 7.5,
+    height: 7.5,
+    borderRadius: 4,
   },
   inputWrapper: {
     paddingHorizontal: 14,
     paddingTop: 6,
     paddingBottom: Platform.OS === 'ios' ? 6 : 12,
+    gap: 8,
+  },
+  attachPreviewBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  attachThumb: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+  },
+  attachDocIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachPreviewTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  attachPreviewSub: {
+    fontSize: 11,
+  },
+  bubbleImage: {
+    width: 190,
+    height: 150,
+    borderRadius: 12,
+    marginBottom: 6,
+  },
+  bubbleDocBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginBottom: 6,
+  },
+  bubbleDocText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    flexShrink: 1,
   },
   inputBar: {
     flexDirection: 'row',
@@ -855,6 +2536,90 @@ const styles = StyleSheet.create({
   },
   renameSaveText: {
     fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  versionsModalCard: {
+    width: '100%',
+    maxWidth: 440,
+    maxHeight: '82%',
+    alignSelf: 'center',
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  versionsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  versionsTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  versionsScroll: {
+    maxHeight: 420,
+  },
+  versionsScrollContent: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  versionsMsgWrap: {
+    width: '100%',
+  },
+  versionsFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+  },
+  versionsStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 0,
+  },
+  versionArrowBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  versionLabelText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    paddingHorizontal: 2,
+  },
+  versionsActionCol: {
+    alignItems: 'flex-end',
+    gap: 8,
+    flexShrink: 1,
+  },
+  versionSecondaryBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  versionSecondaryText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  versionPrimaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  versionPrimaryText: {
+    fontSize: 12.5,
     fontWeight: '700',
     color: '#FFFFFF',
   },

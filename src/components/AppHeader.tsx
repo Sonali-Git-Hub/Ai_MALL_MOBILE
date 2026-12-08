@@ -9,24 +9,34 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from 'expo-router';
 import { COLORS } from '../constants/theme';
+import { useTheme } from '../context/ThemeContext';
 
 interface AppHeaderProps {
   userName?: string;
+  onNewChat?: () => void;
+  onHistory?: () => void;
+  onShareChat?: () => void;
 }
 
 /**
  * Shared top navigation bar with hamburger drawer trigger, AI MALL™ brand,
  * and user greeting pill.
  */
-export function AppHeader({ userName = 'HI! GUEST' }: AppHeaderProps) {
+export function AppHeader({
+  userName = 'HI! GUEST',
+  onNewChat,
+  onHistory,
+  onShareChat,
+}: AppHeaderProps) {
   const navigation = useNavigation();
+  const { colors } = useTheme();
 
   const handleOpenDrawer = () => {
     navigation.dispatch({ type: 'OPEN_DRAWER' });
   };
 
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { borderBottomColor: colors.borderLight }]}>
       <View style={styles.leftGroup}>
         <TouchableOpacity
           onPress={handleOpenDrawer}
@@ -35,18 +45,59 @@ export function AppHeader({ userName = 'HI! GUEST' }: AppHeaderProps) {
           accessibilityRole="button"
           accessibilityLabel="Open navigation menu"
         >
-          <Ionicons name="menu" size={26} color={COLORS.textDark} />
+          <Ionicons name="menu" size={26} color={colors.textDark} />
         </TouchableOpacity>
 
-        <Text style={styles.brandText} numberOfLines={1}>
-          AI MALL<Text style={styles.tmText}>™</Text>
-        </Text>
+        <View style={styles.brandWordmark}>
+          <Text style={[styles.brandText, { color: colors.primaryText }]} numberOfLines={1}>
+            AISA
+          </Text>
+          <Text style={[styles.tmText, { color: colors.primaryText }]}>TM</Text>
+        </View>
       </View>
 
-      <View style={styles.userPill}>
-        <Text style={styles.userPillText} numberOfLines={1}>
-          {userName}
-        </Text>
+      <View style={styles.rightGroup}>
+        {onHistory ? (
+          <TouchableOpacity
+            onPress={onHistory}
+            style={[styles.newChatBtn, { backgroundColor: colors.pillBg }]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Chat history"
+          >
+            <Ionicons name="time-outline" size={19} color={colors.primaryText} />
+          </TouchableOpacity>
+        ) : null}
+
+        {onNewChat ? (
+          <TouchableOpacity
+            onPress={onNewChat}
+            style={[styles.newChatBtn, { backgroundColor: colors.pillBg }]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="New chat"
+          >
+            <Ionicons name="add" size={20} color={colors.primaryText} />
+          </TouchableOpacity>
+        ) : null}
+
+        <View style={[styles.userPill, { backgroundColor: colors.pillBg }]}>
+          <Text style={[styles.userPillText, { color: colors.primaryText }]} numberOfLines={1}>
+            {userName}
+          </Text>
+        </View>
+
+        {onShareChat ? (
+          <TouchableOpacity
+            onPress={onShareChat}
+            style={[styles.newChatBtn, { backgroundColor: colors.pillBg }]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Share chat session"
+          >
+            <Ionicons name="share-outline" size={18} color={colors.primaryText} />
+          </TouchableOpacity>
+        ) : null}
       </View>
     </View>
   );
@@ -75,22 +126,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  brandWordmark: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
   brandText: {
     fontSize: 20,
+    lineHeight: 24,
     fontWeight: '800',
     color: COLORS.primary,
     letterSpacing: 0.4,
   },
   tmText: {
-    fontSize: 13,
+    fontSize: 9,
+    lineHeight: 11,
     fontWeight: '800',
+    marginTop: 1,
+    marginLeft: 1.5,
+  },
+  rightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  newChatBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.pillBg,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   userPill: {
     backgroundColor: COLORS.pillBg,
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
-    marginLeft: 8,
   },
   userPillText: {
     color: COLORS.primary,

@@ -1,4 +1,6 @@
+import { API_BASE_URL } from '../constants/env';
 import { apiClient, resolveAssetUrl } from './apiClient';
+import { getStoredUser } from './secureStorage';
 
 export interface ApiAgent {
   _id: string;
@@ -13,6 +15,10 @@ export interface ApiAgent {
     url?: string;
   };
   url?: string;
+  playStoreUrl?: string;
+  appStoreUrl?: string;
+  androidUrl?: string;
+  iosUrl?: string;
   status?: string;
   visibility?: string;
   pricing?: {
@@ -39,6 +45,13 @@ export interface ChatSession {
   id?: string;
   sessionId?: string;
   title?: string;
+  isPinned?: boolean;
+  pinnedAt?: string | null;
+  isLocked?: boolean;
+  isArchived?: boolean;
+  projectName?: string;
+  shareId?: string;
+  isShared?: boolean;
   updatedAt?: string;
   createdAt?: string;
 }
@@ -85,7 +98,7 @@ export type NormalizedAgent = ReturnType<typeof normalizeAgent>;
 let cachedAgents: NormalizedAgent[] | null = null;
 
 /**
- * GET /agents/marketplace — Fetch marketplace agents (with in-memory cache).
+ * GET /agents (with /agents/marketplace?limit=200 fallback) — Fetch all marketplace agents.
  */
 export async function getMarketplaceAgents(
   forceRefresh = false
@@ -96,13 +109,13 @@ export async function getMarketplaceAgents(
   try {
     const { data } = await apiClient.get<
       ApiAgent[] | { agents?: ApiAgent[]; data?: ApiAgent[] }
-    >('/agents/marketplace');
+    >('/agents');
     cachedAgents = extractAgentList(data);
     return cachedAgents;
   } catch {
     const { data } = await apiClient.get<
       ApiAgent[] | { agents?: ApiAgent[]; data?: ApiAgent[] }
-    >('/agents');
+    >('/agents/marketplace?limit=200');
     cachedAgents = extractAgentList(data);
     return cachedAgents;
   }
@@ -239,6 +252,8 @@ export interface ChatApiPayload {
   sessionId?: string | null;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   agentId?: string;
+  image?: Array<{ mimeType: string; base64Data: string }>;
+  document?: Array<{ name?: string; mimeType: string; base64Data: string }>;
 }
 
 export interface ChatApiResponse {
@@ -259,36 +274,172 @@ export interface ChatApiResponse {
  */
 export async function sendChatMessage(
   payload: ChatApiPayload
-): Promise<{ reply: string; sessionId?: string; messageId?: string }> {
-  const endpoint = payload.sessionId
-    ? `/chat/${encodeURIComponent(payload.sessionId)}/message`
-    : '/chat';
+): Promise<{
+  reply: string;
+  sessionId?: string;
+  messageId?: string;
+  userMessageId?: string;
+}> {
+  const sid =
+    payload.sessionId ||
+    `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-  const { data } = await apiClient.post<ChatApiResponse | string>(endpoint, {
+  const { data } = await apiClient.post<ChatApiResponse | string>('/chat', {
     content: payload.content,
     message: payload.message ?? payload.content,
     history: payload.history ?? [],
+    sessionId: sid,
     ...(payload.agentId ? { agentId: payload.agentId } : {}),
+    ...(payload.image?.length ? { image: payload.image } : {}),
+    ...(payload.document?.length ? { document: payload.document } : {}),
   });
 
-  if (typeof data === 'string') {
-    return { reply: data, sessionId: payload.sessionId || undefined };
-  }
-
   const reply =
-    data.reply ||
-    data.response ||
-    data.answer ||
-    data.content ||
-    data.message ||
-    data.text ||
-    'Response received.';
+    typeof data === 'string'
+      ? data
+      : data.reply ||
+        data.response ||
+        data.answer ||
+        data.content ||
+        data.message ||
+        data.text ||
+        'Response received.';
+
+  const assistantMsgId =
+    typeof data !== 'string' && data.messageId
+      ? data.messageId
+      : `ai_${Date.now()}`;
+  const userMsgId = `user_${Date.now()}`;
+  const sessionTitle =
+    payload.content.trim().slice(0, 42) || 'New Chat';
+
+  // Persist both user prompt and AI reply only when Chat Conversation History is enabled
+  try {
+    const storedUser = await getStoredUser<{
+      personalizations?: { saveHistory?: boolean };
+    }>();
+    const shouldSaveHistory = storedUser?.personalizations?.saveHistory !== false;
+
+    if (shouldSaveHistory) {
+      await apiClient.post(`/chat/${encodeURIComponent(sid)}/message`, {
+        title: sessionTitle,
+        message: {
+          id: userMsgId,
+          role: 'user',
+          content: payload.content,
+          timestamp: Date.now(),
+        },
+      });
+      await apiClient.post(`/chat/${encodeURIComponent(sid)}/message`, {
+        title: sessionTitle,
+        message: {
+          id: assistantMsgId,
+          role: 'assistant',
+          content: reply,
+          timestamp: Date.now(),
+        },
+      });
+    }
+  } catch (saveErr) {
+    console.warn('[Chat] Failed to persist chat history:', saveErr);
+  }
 
   return {
     reply,
-    sessionId: data.sessionId || data._id || data.id || payload.sessionId || undefined,
-    messageId: data.messageId,
+    sessionId: sid,
+    messageId: assistantMsgId,
+    userMessageId: userMsgId,
   };
+}
+
+/**
+ * POST /feedback — Submit thumbs-up / thumbs-down rating for an assistant response.
+ */
+export async function submitMessageFeedback(payload: {
+  sessionId: string;
+  messageId: string;
+  type: 'thumbs_up' | 'thumbs_down';
+  prompt?: string;
+  responseText?: string;
+  userName?: string;
+  userEmail?: string;
+  details?: string;
+}): Promise<ApiResponse> {
+  const { data } = await apiClient.post<ApiResponse>('/feedback', payload);
+  return data;
+}
+
+/**
+ * POST /chat/:sessionId/share — Generate a shareable URL for a chat session.
+ */
+export async function shareChatSession(
+  sessionId: string,
+  messages?: Array<{ role: 'user' | 'assistant'; content: string }>,
+  title?: string
+): Promise<{ shareId: string; shareUrl: string }> {
+  const { data } = await apiClient.post<{
+    shareId?: string;
+    shareUrl?: string;
+  }>(`/chat/${encodeURIComponent(sessionId)}/share`, {
+    ...(messages?.length ? { messages } : {}),
+    ...(title ? { title } : {}),
+  });
+  const shareId = data.shareId || sessionId;
+  const shareUrl =
+    data.shareUrl || `${API_BASE_URL}/chat/shared/${encodeURIComponent(shareId)}`;
+  return { shareId, shareUrl };
+}
+
+/**
+ * GET /chat/lock-pin/status — Check if signed-in account has a 4-digit Chat Lock PIN.
+ */
+export async function getChatLockPinStatus(): Promise<{ hasPin: boolean }> {
+  const { data } = await apiClient.get<{ hasPin?: boolean }>('/chat/lock-pin/status');
+  return { hasPin: Boolean(data?.hasPin) };
+}
+
+/**
+ * POST /chat/lock-pin/setup — Create & persist 4-digit Chat Lock PIN on account.
+ */
+export async function setupChatLockPin(
+  pin: string,
+  confirmPin: string
+): Promise<{ hasPin: boolean }> {
+  const { data } = await apiClient.post<{ hasPin?: boolean }>('/chat/lock-pin/setup', {
+    pin,
+    confirmPin,
+  });
+  return { hasPin: Boolean(data?.hasPin) };
+}
+
+/**
+ * POST /chat/lock-pin/verify — Verify 4-digit Chat Lock PIN against account.
+ */
+export async function verifyChatLockPin(pin: string): Promise<boolean> {
+  const { data } = await apiClient.post<{ verified?: boolean }>('/chat/lock-pin/verify', {
+    pin,
+  });
+  return Boolean(data?.verified);
+}
+
+/**
+ * PATCH /chat/:sessionId/meta — Update pin, lock, archive, or project folder for a chat session.
+ */
+export async function updateChatSessionMeta(
+  sessionId: string,
+  updates: {
+    isPinned?: boolean;
+    isLocked?: boolean;
+    isArchived?: boolean;
+    projectName?: string;
+    pin?: string;
+  }
+): Promise<ChatSession> {
+  const { data } = await apiClient.patch<{ session?: ChatSession }>(
+    `/chat/${encodeURIComponent(sessionId)}/meta`,
+    updates
+  );
+  return data.session || {};
 }
 
 /**
@@ -345,6 +496,43 @@ export const voiceApi = {
       body
     );
     return data;
+  },
+  async transcribeAudioBase64(
+    audioBase64: string,
+    mimeType = 'audio/wav',
+    fileName = `voice_${Date.now()}.wav`,
+    language?: string
+  ): Promise<string> {
+    const { data } = await apiClient.post<{ text?: string }>('/voice/transcribe', {
+      audioBase64,
+      mimeType,
+      fileName,
+      ...(language ? { language } : {}),
+    });
+    return (data.text || '').trim();
+  },
+  async transcribeAudio(uri: string, language?: string): Promise<string> {
+    const ext = uri.split('.').pop()?.toLowerCase() || 'm4a';
+    const mimeType =
+      ext === 'wav' ? 'audio/wav' : ext === 'webm' ? 'audio/webm' : 'audio/m4a';
+    const fileName = `voice_${Date.now()}.${ext}`;
+
+    const fileRes = await fetch(uri);
+    const blob = await fileRes.blob();
+    const audioBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          reject(new Error('Failed to encode audio recording.'));
+        }
+      };
+      reader.onerror = () => reject(new Error('Failed to read audio recording.'));
+      reader.readAsDataURL(blob);
+    });
+
+    return this.transcribeAudioBase64(audioBase64, mimeType, fileName, language);
   },
 };
 

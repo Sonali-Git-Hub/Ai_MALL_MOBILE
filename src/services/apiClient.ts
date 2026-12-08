@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { API_BASE_URL, ASSET_BASE_URL } from '../constants/env';
 import {
   clearStoredAuthToken,
@@ -9,6 +11,14 @@ import {
 
 let authToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+
+function getDeviceLabelHeader(): string {
+  const name = Constants.deviceName?.trim();
+  if (name) return name;
+  if (Platform.OS === 'android') return 'Android Device';
+  if (Platform.OS === 'ios') return 'iOS Device';
+  return 'Web Browser';
+}
 
 export function setAuthToken(token: string | null): void {
   authToken = token;
@@ -49,18 +59,26 @@ export function resolveAssetUrl(path?: string | null): string | null {
   return `${normalizedBase}${normalizedPath}`;
 }
 
-async function executeFetch<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  url: string,
-  headers: Record<string, string>,
-  body?: unknown
-): Promise<{ data: T }> {
-  const response = await fetch(url, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+/**
+ * Resolves a user's uploaded profile photo URL, ignoring empty strings and
+ * the backend's default `/User.jpeg` placeholder so initials are shown instead.
+ */
+export function resolveUserAvatarUrl(avatar?: string | null): string | null {
+  if (!avatar) return null;
+  const trimmed = avatar.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower === '/user.jpeg' || lower === 'user.jpeg' || lower.endsWith('/user.jpeg')) {
+    return null;
+  }
+  return resolveAssetUrl(trimmed);
+}
 
+async function parseResponse<T>(
+  method: string,
+  url: string,
+  response: Response
+): Promise<{ data: T }> {
   const text = await response.text();
   let parsed: unknown = null;
   if (text) {
@@ -91,10 +109,27 @@ async function executeFetch<T>(
           : errObj && typeof errObj.msg === 'string'
             ? errObj.msg
             : `HTTP ${response.status}`;
+
+    console.warn(`[API Error] ${method} ${url} -> ${response.status}: ${errMsg}`, parsed);
     throw new Error(errMsg);
   }
 
   return { data: parsed as T };
+}
+
+async function executeFetch<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  url: string,
+  headers: Record<string, string>,
+  body?: unknown
+): Promise<{ data: T }> {
+  const response = await fetch(url, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  return parseResponse<T>(method, url, response);
 }
 
 async function request<T>(
@@ -119,6 +154,7 @@ async function request<T>(
     Accept: 'application/json',
     'Content-Type': 'application/json',
     'X-Device-Fingerprint': fingerprint,
+    'X-Device-Label': getDeviceLabelHeader(),
   };
 
   if (authToken) {
@@ -140,8 +176,12 @@ async function request<T>(
         msg.includes('Network request failed');
 
       if (attempt < maxAttempts && isTransientSocketError) {
+        console.warn(`[API Retry] ${method} ${url} (attempt ${attempt}/${maxAttempts}): ${msg}`);
         await new Promise((res) => setTimeout(res, 400 * attempt));
         continue;
+      }
+      if (!err || !(err instanceof Error) || !err.message.startsWith('HTTP ')) {
+        console.warn(`[API Request Failed] ${method} ${url}:`, msg || err);
       }
       throw err;
     }
@@ -176,8 +216,8 @@ export const apiClient = {
   patch<T = unknown>(endpoint: string, body?: unknown): Promise<{ data: T }> {
     return request<T>('PATCH', endpoint, body);
   },
-  delete<T = unknown>(endpoint: string): Promise<{ data: T }> {
-    return request<T>('DELETE', endpoint);
+  delete<T = unknown>(endpoint: string, body?: unknown): Promise<{ data: T }> {
+    return request<T>('DELETE', endpoint, body);
   },
   async postFormData<T = unknown>(
     endpoint: string,
@@ -198,50 +238,24 @@ export const apiClient = {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       'X-Device-Fingerprint': fingerprint,
+      'X-Device-Label': getDeviceLabelHeader(),
     };
     if (authToken) {
       headers.Authorization = `Bearer ${authToken}`;
     }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
 
-    const text = await response.text();
-    let parsed: unknown = null;
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = text;
-      }
+      return await parseResponse<T>('POST', url, response);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[API FormData Failed] POST ${url}:`, msg);
+      throw err;
     }
-
-    if (response.status === 401) {
-      clearAuthToken();
-      if (unauthorizedHandler) {
-        unauthorizedHandler();
-      }
-    }
-
-    if (!response.ok) {
-      const errObj =
-        typeof parsed === 'object' && parsed !== null
-          ? (parsed as { error?: unknown; message?: unknown; msg?: unknown })
-          : null;
-      const errMsg =
-        errObj && typeof errObj.error === 'string'
-          ? errObj.error
-          : errObj && typeof errObj.message === 'string'
-            ? errObj.message
-            : errObj && typeof errObj.msg === 'string'
-              ? errObj.msg
-              : `HTTP ${response.status}`;
-      throw new Error(errMsg);
-    }
-
-    return { data: parsed as T };
   },
 };

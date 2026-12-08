@@ -52,7 +52,6 @@ function withAndroidBuildVariants(config) {
     productFlavors {
         development {
             dimension "environment"
-            applicationIdSuffix ".dev"
             versionNameSuffix "-dev"
             resValue "string", "app_name", "AI MALL (Dev)"
             buildConfigField "String", "APP_ENV", "\\"development\\""
@@ -60,7 +59,6 @@ function withAndroidBuildVariants(config) {
         }
         preview {
             dimension "environment"
-            applicationIdSuffix ".preview"
             versionNameSuffix "-preview"
             resValue "string", "app_name", "AI MALL (Preview)"
             buildConfigField "String", "APP_ENV", "\\"preview\\""

@@ -14,13 +14,13 @@ const ENV_SETTINGS: Record<
 > = {
   development: {
     nameSuffix: ' (Dev)',
-    bundleSuffix: '.dev',
+    bundleSuffix: '',
     defaultApiUrl: 'https://aimall24.com/api',
     enableDebugLogs: true,
   },
   preview: {
     nameSuffix: ' (Preview)',
-    bundleSuffix: '.preview',
+    bundleSuffix: '',
     defaultApiUrl: 'https://aimall24.com/api',
     enableDebugLogs: true,
   },
@@ -60,8 +60,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const androidClientId = (
     process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || ''
   ).trim();
+  const iosClientId = (
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || ''
+  ).trim();
   const googleReversedScheme = androidClientId
     ? `com.googleusercontent.apps.${androidClientId.replace('.apps.googleusercontent.com', '')}`
+    : '';
+  const googleIosReversedScheme = iosClientId
+    ? `com.googleusercontent.apps.${iosClientId.replace('.apps.googleusercontent.com', '')}`
     : '';
   const baseScheme = baseExpo.scheme || 'aimall';
   const baseSchemes = Array.isArray(baseScheme) ? baseScheme : [baseScheme];
@@ -71,6 +77,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...baseSchemes,
       appPackageScheme,
       ...(googleReversedScheme ? [googleReversedScheme] : []),
+      ...(googleIosReversedScheme ? [googleIosReversedScheme] : []),
     ])
   );
 
@@ -126,6 +133,28 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...(baseExpo.plugins || []),
       'expo-web-browser',
       'expo-secure-store',
+      'expo-audio',
+      'expo-image-picker',
+      [
+        'expo-notifications',
+        {
+          icon: './assets/icon.png',
+          color: '#6D4AFF',
+        },
+      ],
+      [
+        'expo-speech-recognition',
+        {
+          microphonePermission: 'Allow $(PRODUCT_NAME) to use the microphone for voice commands.',
+          speechRecognitionPermission: 'Allow $(PRODUCT_NAME) to use speech recognition for live voice typing.',
+        },
+      ],
+      googleIosReversedScheme
+        ? [
+            '@react-native-google-signin/google-signin',
+            { iosUrlScheme: googleIosReversedScheme },
+          ]
+        : '@react-native-google-signin/google-signin',
       './plugins/withAndroidBuildVariants',
     ],
   };

@@ -1,4 +1,4 @@
-import { apiClient, resolveAssetUrl } from './apiClient';
+import { apiClient, resolveAssetUrl, resolveUserAvatarUrl } from './apiClient';
 
 /* ---------------- User Profile & Personalization ---------------- */
 
@@ -29,7 +29,7 @@ export async function getUserProfile(): Promise<UserProfileData> {
         : (data as UserProfileData);
   return {
     ...raw,
-    avatar: resolveAssetUrl(raw.avatar) || raw.avatar,
+    avatar: resolveUserAvatarUrl(raw.avatar) ?? undefined,
   };
 }
 
@@ -44,6 +44,30 @@ export async function updateUserProfile(payload: {
   return typeof data === 'object' && data !== null && 'user' in data && data.user
     ? data.user
     : (data as UserProfileData);
+}
+
+export async function uploadUserAvatar(imageBase64: string): Promise<string> {
+  const { data } = await apiClient.post<{ avatar?: string; user?: UserProfileData }>(
+    '/user/avatar',
+    { imageBase64 }
+  );
+  const rawAvatar = data.avatar || data.user?.avatar || '';
+  return resolveUserAvatarUrl(rawAvatar) || rawAvatar;
+}
+
+export async function deleteMyAccount(): Promise<void> {
+  await apiClient.delete('/user/me');
+}
+
+export async function changeMyPassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<string> {
+  const { data } = await apiClient.post<{ message?: string }>(
+    '/auth/change-password',
+    payload
+  );
+  return data?.message || 'Password updated successfully.';
 }
 
 export async function uploadUserFile(file: {
@@ -121,6 +145,21 @@ export async function deleteNotification(id: string): Promise<unknown> {
   const { data } = await apiClient.delete(
     `/notifications/${encodeURIComponent(id)}`
   );
+  return data;
+}
+
+export async function deleteAllNotifications(): Promise<unknown> {
+  const { data } = await apiClient.delete('/user/notifications');
+  return data;
+}
+
+export async function registerPushToken(token: string): Promise<unknown> {
+  const { data } = await apiClient.post('/user/push-token', { token });
+  return data;
+}
+
+export async function unregisterPushToken(token: string): Promise<unknown> {
+  const { data } = await apiClient.delete('/user/push-token', { token });
   return data;
 }
 
@@ -255,9 +294,12 @@ export async function deletePersonalTask(id: string): Promise<unknown> {
 
 export const supportApi = {
   async submitTicket(payload: {
+    email: string;
+    senderName?: string;
+    issueType: string;
     subject?: string;
     message: string;
-    category?: string;
+    userId?: string | null;
   }): Promise<unknown> {
     const { data } = await apiClient.post('/support', payload);
     return data;

@@ -6,13 +6,13 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
 import {
   completeReminder,
   createPersonalTask,

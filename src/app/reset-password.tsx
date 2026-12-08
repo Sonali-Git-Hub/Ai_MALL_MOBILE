@@ -7,16 +7,17 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { AiMallLogo } from '../components/AiMallLogo';
+import { AppTextInput as TextInput } from '../components/AppTextInput';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
 const OTP_LENGTH = 6;
 
@@ -26,7 +27,9 @@ const OTP_LENGTH = 6;
  * 2) Enter 6-digit OTP + new password via POST /auth/verify-otp
  */
 export default function ResetPasswordScreen() {
-  const { forgotPassword, resetPasswordWithOtp } = useAuth();
+  const { isAuthenticated, forgotPassword, resetPasswordWithOtp } = useAuth();
+  const { colors } = useTheme();
+  const params = useLocalSearchParams<{ from?: string }>();
   const [step, setStep] = useState<'email' | 'verify'>('email');
   const [email, setEmail] = useState('');
   const [otpDigits, setOtpDigits] = useState<string[]>(
@@ -146,26 +149,35 @@ export default function ResetPasswordScreen() {
   const handleBack = () => {
     if (step === 'verify') {
       setStep('email');
+      return;
+    }
+    if (params.from === 'profile') {
+      router.navigate('/profile');
+    } else if (params.from === 'login') {
+      router.navigate('/login');
+    } else if (isAuthenticated) {
+      router.navigate('/profile');
     } else {
-      router.back();
+      router.navigate('/login');
     }
   };
 
   return (
     <LinearGradient
-      colors={['#DCEBFA', '#D3E7F9', '#CFE5F8']}
+      colors={[colors.bgTop, colors.bgMid, colors.bgBottom]}
+      locations={[0, 0.55, 1]}
       style={styles.gradient}
     >
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.topBar}>
           <TouchableOpacity
             onPress={handleBack}
-            style={styles.backBtn}
+            style={[styles.backBtn, { backgroundColor: colors.backBtnBg }]}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Ionicons name="arrow-back" size={22} color="#0F172A" />
+            <Ionicons name="arrow-back" size={20} color={colors.textDark} />
           </TouchableOpacity>
         </View>
 
@@ -182,25 +194,42 @@ export default function ResetPasswordScreen() {
               <>
                 <View style={styles.centerHeader}>
                   <AiMallLogo size={58} />
-                  <Text style={styles.title}>Reset Password</Text>
-                  <Text style={styles.subtitle}>
+                  <Text style={[styles.title, { color: colors.textDark }]}>
+                    Reset Password
+                  </Text>
+                  <Text style={[styles.subtitle, { color: colors.textMuted }]}>
                     Enter your registered email address to receive a 6-digit OTP
                     code.
                   </Text>
                 </View>
 
                 <View style={styles.formSection}>
-                  <Text style={styles.fieldLabel}>email address</Text>
-                  <View style={styles.inputBox}>
-                    <Ionicons name="mail-outline" size={18} color="#475569" />
+                  <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                    EMAIL ADDRESS
+                  </Text>
+                  <View
+                    style={[
+                      styles.inputBox,
+                      {
+                        backgroundColor: colors.cardBg,
+                        borderColor: colors.cardBorder,
+                        borderWidth: 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="mail-outline"
+                      size={18}
+                      color={colors.primaryText}
+                    />
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
                       placeholder="Enter your email"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={colors.textSubtle}
                       keyboardType="email-address"
                       autoCapitalize="none"
-                      style={styles.textInput}
+                      style={[styles.textInput, { color: colors.textDark }]}
                     />
                   </View>
 
@@ -211,7 +240,7 @@ export default function ResetPasswordScreen() {
                     style={styles.ctaWrap}
                   >
                     <LinearGradient
-                      colors={['#6D4AFF', '#5B46F6']}
+                      colors={[colors.primary, '#7C3AED']}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 0 }}
                       style={styles.ctaBtn}
@@ -236,16 +265,20 @@ export default function ResetPasswordScreen() {
               <>
                 <View style={styles.centerHeader}>
                   <AiMallLogo size={54} />
-                  <Text style={styles.title}>Enter Verification Code</Text>
-                  <Text style={styles.subtitle}>
+                  <Text style={[styles.title, { color: colors.textDark }]}>
+                    Enter Verification Code
+                  </Text>
+                  <Text style={[styles.subtitle, { color: colors.textMuted }]}>
                     We sent a 6-digit code to{'\n'}
-                    <Text style={styles.emailHighlight}>{email.trim()}.</Text>
+                    <Text style={[styles.emailHighlight, { color: colors.textDark }]}>
+                      {email.trim()}.
+                    </Text>
                     {'\n'}Enter the code below along with your new password.
                   </Text>
                 </View>
 
                 <View style={styles.formSection}>
-                  <Text style={styles.otpSectionLabel}>
+                  <Text style={[styles.otpSectionLabel, { color: colors.textMuted }]}>
                     6-DIGIT VERIFICATION CODE (FROM EMAIL)
                   </Text>
 
@@ -268,30 +301,49 @@ export default function ResetPasswordScreen() {
                           maxLength={index === 0 ? OTP_LENGTH : 1}
                           style={[
                             styles.otpBox,
-                            isFocused && styles.otpBoxFocused,
+                            {
+                              backgroundColor: colors.cardBg,
+                              borderColor: isFocused ? colors.primary : colors.cardBorder,
+                              color: colors.textDark,
+                            },
                           ]}
                           placeholder={isFocused ? '_' : ''}
-                          placeholderTextColor="#6D4AFF"
+                          placeholderTextColor={colors.primaryText}
                           textAlign="center"
                         />
                       );
                     })}
                   </View>
 
-                  <Text style={styles.otpHelper}>
+                  <Text style={[styles.otpHelper, { color: colors.textMuted }]}>
                     Check your email inbox or spam folder for the 6-digit code.
                   </Text>
 
-                  <Text style={styles.verifyLabel}>NEW PASSWORD</Text>
-                  <View style={styles.inputBox}>
-                    <Ionicons name="key-outline" size={18} color="#475569" />
+                  <Text style={[styles.verifyLabel, { color: colors.textMuted }]}>
+                    NEW PASSWORD
+                  </Text>
+                  <View
+                    style={[
+                      styles.inputBox,
+                      {
+                        backgroundColor: colors.cardBg,
+                        borderColor: colors.cardBorder,
+                        borderWidth: 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="key-outline"
+                      size={18}
+                      color={colors.primaryText}
+                    />
                     <TextInput
                       value={newPassword}
                       onChangeText={setNewPassword}
                       placeholder="Enter new password (min. 6 chars)"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={colors.textSubtle}
                       secureTextEntry={!showNewPassword}
-                      style={styles.textInput}
+                      style={[styles.textInput, { color: colors.textDark }]}
                     />
                     <TouchableOpacity
                       onPress={() => setShowNewPassword((prev) => !prev)}
@@ -301,23 +353,42 @@ export default function ResetPasswordScreen() {
                           showNewPassword ? 'eye-off-outline' : 'eye-outline'
                         }
                         size={18}
-                        color="#475569"
+                        color={colors.textMuted}
                       />
                     </TouchableOpacity>
                   </View>
 
-                  <Text style={[styles.verifyLabel, styles.confirmLabelSpacing]}>
-                    Confirm new password
+                  <Text
+                    style={[
+                      styles.verifyLabel,
+                      styles.confirmLabelSpacing,
+                      { color: colors.textMuted },
+                    ]}
+                  >
+                    CONFIRM NEW PASSWORD
                   </Text>
-                  <View style={styles.inputBox}>
-                    <Ionicons name="key-outline" size={18} color="#475569" />
+                  <View
+                    style={[
+                      styles.inputBox,
+                      {
+                        backgroundColor: colors.cardBg,
+                        borderColor: colors.cardBorder,
+                        borderWidth: 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="key-outline"
+                      size={18}
+                      color={colors.primaryText}
+                    />
                     <TextInput
                       value={confirmPassword}
                       onChangeText={setConfirmPassword}
                       placeholder="Re-enter new password"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={colors.textSubtle}
                       secureTextEntry={!showConfirmPassword}
-                      style={styles.textInput}
+                      style={[styles.textInput, { color: colors.textDark }]}
                     />
                     <TouchableOpacity
                       onPress={() => setShowConfirmPassword((prev) => !prev)}
@@ -329,7 +400,7 @@ export default function ResetPasswordScreen() {
                             : 'eye-outline'
                         }
                         size={18}
-                        color="#475569"
+                        color={colors.textMuted}
                       />
                     </TouchableOpacity>
                   </View>
@@ -338,22 +409,29 @@ export default function ResetPasswordScreen() {
                     onPress={handleUpdatePassword}
                     disabled={submitting}
                     activeOpacity={0.88}
-                    style={styles.updateBtn}
+                    style={styles.ctaWrap}
                   >
-                    {submitting ? (
-                      <ActivityIndicator color="#FFFFFF" />
-                    ) : (
-                      <>
-                        <Text style={styles.updateBtnText}>
-                          Update Password
-                        </Text>
-                        <Ionicons
-                          name="checkmark-circle-outline"
-                          size={18}
-                          color="#FFFFFF"
-                        />
-                      </>
-                    )}
+                    <LinearGradient
+                      colors={[colors.primary, '#7C3AED']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.ctaBtn}
+                    >
+                      {submitting ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <Text style={styles.updateBtnText}>
+                            Update Password
+                          </Text>
+                          <Ionicons
+                            name="checkmark-circle-outline"
+                            size={18}
+                            color="#FFFFFF"
+                          />
+                        </>
+                      )}
+                    </LinearGradient>
                   </TouchableOpacity>
 
                   <View style={styles.footerLinks}>
@@ -362,8 +440,10 @@ export default function ResetPasswordScreen() {
                       disabled={submitting}
                       style={styles.resendBtn}
                     >
-                      <Ionicons name="refresh" size={14} color="#4F46E5" />
-                      <Text style={styles.resendText}>Resend Code</Text>
+                      <Ionicons name="refresh" size={14} color={colors.primaryText} />
+                      <Text style={[styles.resendText, { color: colors.primaryText }]}>
+                        Resend Code
+                      </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -372,7 +452,9 @@ export default function ResetPasswordScreen() {
                         setOtpDigits(Array(OTP_LENGTH).fill(''));
                       }}
                     >
-                      <Text style={styles.changeEmailText}>Change Email?</Text>
+                      <Text style={[styles.changeEmailText, { color: colors.textDark }]}>
+                        Change Email?
+                      </Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -403,7 +485,7 @@ const styles = StyleSheet.create({
   backBtn: {
     width: 38,
     height: 38,
-    borderRadius: 12,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },

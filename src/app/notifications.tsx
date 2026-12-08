@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -7,11 +8,14 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import { ThemePalette, useTheme } from '../context/ThemeContext';
 import {
+  deleteAllNotifications as apiDeleteAllNotifications,
   deleteNotification as apiDeleteNotification,
   getNotifications as apiGetNotifications,
   markNotificationRead as apiMarkNotificationRead,
@@ -86,12 +90,42 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   },
 ];
 
+function getNotificationBadgeStyle(
+  category: Exclude<NotificationCategory, 'All'>,
+  colors: ThemePalette
+): { iconBg: string; iconColor: string } {
+  switch (category) {
+    case 'Marketplace':
+      return {
+        iconBg: colors.isDark ? 'rgba(59, 130, 246, 0.2)' : '#E0E7FF',
+        iconColor: colors.isDark ? '#60A5FA' : '#3B82F6',
+      };
+    case 'Alerts':
+      return {
+        iconBg: colors.isDark ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7',
+        iconColor: colors.isDark ? '#FBBF24' : '#F59E0B',
+      };
+    case 'Agents':
+      return {
+        iconBg: colors.isDark ? 'rgba(168, 85, 247, 0.22)' : '#F3E8FF',
+        iconColor: colors.isDark ? '#C084FC' : '#9333EA',
+      };
+    case 'System':
+    default:
+      return {
+        iconBg: colors.pillBg,
+        iconColor: colors.primaryText,
+      };
+  }
+}
+
 /**
  * AI Mall Notifications screen with category filters, unread indicators,
  * mark-all-read action, and per-item deletion.
  */
 export default function NotificationsScreen() {
   const { isAuthenticated } = useAuth();
+  const { colors } = useTheme();
   const [selectedFilter, setSelectedFilter] =
     useState<NotificationCategory>('All');
   const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
@@ -107,7 +141,7 @@ export default function NotificationsScreen() {
           setItems(
             list.map((n, idx) => ({
               id: n._id || n.id || `notif-${idx}`,
-              title: n.title || 'AI Mall Notification',
+              title: n.title || 'Notification',
               body: n.message || n.body || '',
               time: n.createdAt ? new Date(n.createdAt).toLocaleDateString() : 'Recent',
               category:
@@ -168,134 +202,224 @@ export default function NotificationsScreen() {
     }
   };
 
+  const handleDeleteAll = () => {
+    if (items.length === 0) return;
+    Alert.alert(
+      'Delete All Notifications',
+      'Are you sure you want to delete all notifications?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete All',
+          style: 'destructive',
+          onPress: () => {
+            const existingIds = items.map((i) => i.id);
+            setItems([]);
+            if (isAuthenticated) {
+              void apiDeleteAllNotifications().catch(() => {
+                existingIds.forEach((id) => {
+                  void apiDeleteNotification(id).catch(() => {});
+                });
+              });
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.headerBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={22} color="#111827" />
-        </TouchableOpacity>
+    <LinearGradient
+      colors={[colors.bgTop, colors.bgMid, colors.bgBottom]}
+      locations={[0, 0.55, 1]}
+      style={styles.gradient}
+    >
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        {/* Header */}
+        <View style={styles.header}>
+          <View style={styles.headerSideLeft}>
+            <TouchableOpacity
+              onPress={() => router.back()}
+              style={[styles.headerBtn, { backgroundColor: colors.backBtnBg }]}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="arrow-back" size={22} color={colors.textDark} />
+            </TouchableOpacity>
+          </View>
 
-        <Text style={styles.headerTitle}>AI Mall Notifications</Text>
+          <Text style={[styles.headerTitle, { color: colors.textDark }]}>
+            Notifications
+          </Text>
 
-        <TouchableOpacity
-          onPress={handleMarkAllRead}
-          style={styles.headerBtn}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityRole="button"
-          accessibilityLabel="Mark all notifications as read"
-        >
-          <Ionicons name="checkmark-done-outline" size={22} color="#6366F1" />
-        </TouchableOpacity>
-      </View>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              onPress={handleMarkAllRead}
+              disabled={items.length === 0}
+              style={styles.headerBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel="Mark all notifications as read"
+            >
+              <Ionicons
+                name="checkmark-done-outline"
+                size={22}
+                color={items.length === 0 ? colors.textSubtle : colors.primary}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleDeleteAll}
+              disabled={items.length === 0}
+              style={styles.headerBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Delete all notifications"
+            >
+              <Ionicons
+                name="trash-outline"
+                size={20}
+                color={items.length === 0 ? colors.textSubtle : '#EF4444'}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
 
-      {/* Filter Pills */}
-      <View style={styles.filterContainer}>
+        {/* Filter Pills */}
+        <View style={styles.filterContainer}>
+          <FlatList
+            data={FILTERS}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyExtractor={(item) => item}
+            contentContainerStyle={styles.filterRow}
+            renderItem={({ item }) => {
+              const active = selectedFilter === item;
+              return (
+                <TouchableOpacity
+                  onPress={() => setSelectedFilter(item)}
+                  style={[
+                    styles.filterPill,
+                    { backgroundColor: active ? colors.primary : colors.pillBg },
+                  ]}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[
+                      styles.filterText,
+                      { color: active ? '#FFFFFF' : colors.primaryText },
+                    ]}
+                  >
+                    {item}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }}
+          />
+        </View>
+
+        {/* Notifications List */}
         <FlatList
-          data={FILTERS}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyExtractor={(item) => item}
-          contentContainerStyle={styles.filterRow}
+          data={filteredItems}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadNotifications(true)}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Ionicons
+                name="notifications-off-outline"
+                size={36}
+                color={colors.textSubtle}
+              />
+              <Text style={[styles.emptyTitle, { color: colors.textDark }]}>
+                No notifications
+              </Text>
+              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
+                You are all caught up in {selectedFilter}.
+              </Text>
+            </View>
+          }
           renderItem={({ item }) => {
-            const active = selectedFilter === item;
+            const badgeStyle = getNotificationBadgeStyle(item.category, colors);
             return (
               <TouchableOpacity
-                onPress={() => setSelectedFilter(item)}
-                style={[styles.filterPill, active && styles.filterPillActive]}
-                activeOpacity={0.8}
+                activeOpacity={0.88}
+                onPress={() => handleMarkOneRead(item.id)}
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: !item.read
+                      ? colors.isDark
+                        ? colors.surfaceBg
+                        : colors.pillBg
+                      : colors.cardBg,
+                    borderColor: !item.read
+                      ? colors.suggestionBorder
+                      : colors.cardBorder,
+                  },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.filterText,
-                    active && styles.filterTextActive,
-                  ]}
-                >
-                  {item}
-                </Text>
+                <View style={[styles.iconBox, { backgroundColor: badgeStyle.iconBg }]}>
+                  <Ionicons name={item.icon} size={20} color={badgeStyle.iconColor} />
+                </View>
+
+                <View style={styles.cardBody}>
+                  <View style={styles.cardTopRow}>
+                    <Text
+                      style={[styles.cardTitle, { color: colors.textDark }]}
+                      numberOfLines={1}
+                    >
+                      {item.title}
+                    </Text>
+                    {!item.read && (
+                      <View style={[styles.unreadDot, { backgroundColor: colors.primary }]} />
+                    )}
+                  </View>
+
+                  <Text
+                    style={[styles.cardDesc, { color: colors.textMuted }]}
+                    numberOfLines={2}
+                  >
+                    {item.body}
+                  </Text>
+
+                  <View style={styles.cardFooter}>
+                    <Text style={[styles.cardTime, { color: colors.textSubtle }]}>
+                      {item.time}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => handleDelete(item.id)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${item.title}`}
+                    >
+                      <Ionicons name="trash-outline" size={17} color="#EF4444" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
               </TouchableOpacity>
             );
           }}
         />
-      </View>
-
-      {/* Notifications List */}
-      <FlatList
-        data={filteredItems}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => loadNotifications(true)}
-            tintColor="#6D4AFF"
-          />
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons
-              name="notifications-off-outline"
-              size={36}
-              color="#9CA3AF"
-            />
-            <Text style={styles.emptyTitle}>No notifications</Text>
-            <Text style={styles.emptySub}>
-              You are all caught up in {selectedFilter}.
-            </Text>
-          </View>
-        }
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            activeOpacity={0.88}
-            onPress={() => handleMarkOneRead(item.id)}
-            style={[styles.card, !item.read && styles.cardUnread]}
-          >
-            <View style={[styles.iconBox, { backgroundColor: item.iconBg }]}>
-              <Ionicons name={item.icon} size={20} color={item.iconColor} />
-            </View>
-
-            <View style={styles.cardBody}>
-              <View style={styles.cardTopRow}>
-                <Text style={styles.cardTitle} numberOfLines={1}>
-                  {item.title}
-                </Text>
-                {!item.read && <View style={styles.unreadDot} />}
-              </View>
-
-              <Text style={styles.cardDesc} numberOfLines={2}>
-                {item.body}
-              </Text>
-
-              <View style={styles.cardFooter}>
-                <Text style={styles.cardTime}>{item.time}</Text>
-                <TouchableOpacity
-                  onPress={() => handleDelete(item.id)}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${item.title}`}
-                >
-                  <Ionicons name="trash-outline" size={17} color="#E11D48" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          </TouchableOpacity>
-        )}
-      />
-    </SafeAreaView>
+      </SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
+  gradient: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
-    backgroundColor: '#FAF9FF',
   },
   header: {
     flexDirection: 'row',
@@ -303,6 +427,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  headerSideLeft: {
+    width: 76,
+    alignItems: 'flex-start',
+  },
+  headerActions: {
+    width: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
   },
   headerBtn: {
     width: 36,
