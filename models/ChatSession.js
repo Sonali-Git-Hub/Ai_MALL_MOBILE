@@ -5,7 +5,7 @@ const messageSchema = new mongoose.Schema({
   id: String,
   role: {
     type: String,
-    enum: ['user', 'model'],
+    enum: ['user', 'model', 'assistant'],
     required: true
   },
   content: { type: String, required: true },
@@ -38,6 +38,14 @@ const chatSessionSchema = new mongoose.Schema({
   },
   title: { type: String, default: 'New Chat' },
   messages: [messageSchema],
+  isPinned: { type: Boolean, default: false },
+  pinnedAt: { type: Date },
+  isLocked: { type: Boolean, default: false },
+  isArchived: { type: Boolean, default: false },
+  projectName: { type: String, default: '' },
+  shareId: { type: String, unique: true, sparse: true, index: true },
+  isShared: { type: Boolean, default: false },
+  sharedAt: { type: Date },
   lastModified: { type: Number, default: Date.now },
   detectedMode: { type: String, default: 'NORMAL_CHAT' }
 }, { timestamps: true });

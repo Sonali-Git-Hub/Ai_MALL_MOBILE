@@ -283,3 +283,151 @@ export const synthesizeFile = async (req, res) => {
         });
     }
 };
+
+const HALLUCINATION_PATTERNS = [
+    /^mbc\s*뉴스/i,
+    /이덕영입니다/i,
+    /시청해\s*주셔서\s*감사합니다/i,
+    /ご視聴ありがとう/,
+    /^愛知県[。.]?$/,
+    /^(thanks|thank you) for watching[.!]?$/i,
+    /^subtitles by/i,
+    /^amara\.org/i,
+];
+
+function sanitizeTranscriptText(rawText) {
+    const trimmed = String(rawText || '').trim();
+    if (!trimmed) return '';
+    if (HALLUCINATION_PATTERNS.some((re) => re.test(trimmed))) {
+        return '';
+    }
+    return trimmed;
+}
+
+function getWavPcmStats(buffer) {
+    if (!buffer || buffer.length < 44) return null;
+    if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WAVE') {
+        return null;
+    }
+    let offset = 12;
+    let bitsPerSample = 16;
+    let dataOffset = -1;
+    let dataSize = 0;
+    while (offset + 8 <= buffer.length) {
+        const chunkId = buffer.toString('ascii', offset, offset + 4);
+        const chunkSize = buffer.readUInt32LE(offset + 4);
+        if (chunkId === 'fmt ' && offset + 24 <= buffer.length) {
+            bitsPerSample = buffer.readUInt16LE(offset + 22);
+        } else if (chunkId === 'data') {
+            dataOffset = offset + 8;
+            dataSize = Math.min(chunkSize, buffer.length - dataOffset);
+            break;
+        }
+        offset += 8 + chunkSize + (chunkSize % 2);
+    }
+    if (dataOffset < 0 || dataSize < 2 || bitsPerSample !== 16) return null;
+
+    let peak = 0;
+    let sumSq = 0;
+    let count = 0;
+    for (let i = dataOffset; i + 1 < dataOffset + dataSize; i += 4) {
+        const sample = buffer.readInt16LE(i);
+        const abs = sample < 0 ? -sample : sample;
+        if (abs > peak) peak = abs;
+        sumSq += sample * sample;
+        count += 1;
+    }
+    const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+    return { peak, rms };
+}
+
+/**
+ * Transcribe uploaded audio (multipart file or base64 JSON) using OpenAI Speech-to-Text.
+ */
+export const transcribeAudio = async (req, res) => {
+    try {
+        if (!process.env.OPENAI_API_KEY) {
+            return res.status(503).json({ error: 'Voice transcription is not configured (OPENAI_API_KEY missing).' });
+        }
+
+        let audioBuffer = null;
+        let mimeType = 'audio/m4a';
+        let fileName = 'recording.m4a';
+
+        if (req.file && req.file.buffer) {
+            audioBuffer = req.file.buffer;
+            mimeType = req.file.mimetype || mimeType;
+            fileName = req.file.originalname || fileName;
+        } else if (req.body?.audioBase64) {
+            const cleanB64 = String(req.body.audioBase64).replace(/^data:[^;]+;base64,/, '');
+            audioBuffer = Buffer.from(cleanB64, 'base64');
+            mimeType = req.body.mimeType || mimeType;
+            fileName = req.body.fileName || fileName;
+        }
+
+        if (!audioBuffer || audioBuffer.length === 0) {
+            return res.status(400).json({ error: 'Audio file is required.' });
+        }
+
+        const wavStats = getWavPcmStats(audioBuffer);
+        if (wavStats && wavStats.peak < 450 && wavStats.rms < 120) {
+            return res.status(200).json({ text: '' });
+        }
+
+        const requestedLanguage =
+            typeof req.body?.language === 'string' ? req.body.language.trim() : '';
+        const requestedPrompt =
+            typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+        const sttModel = process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-transcribe';
+        const isAutoLang = !requestedLanguage || requestedLanguage.toLowerCase() === 'auto';
+        const defaultPrompt =
+            'If the spoken language is Hindi/Hindustani, always transcribe it in Devanagari script (हिंदी), never Urdu/Arabic script. For every other language, transcribe accurately in that spoken language.';
+        const effectivePrompt = requestedPrompt || (isAutoLang ? defaultPrompt : '');
+
+        const formData = new FormData();
+        formData.append('file', new Blob([audioBuffer], { type: mimeType }), fileName);
+        formData.append('model', sttModel);
+        if (sttModel === 'whisper-1') {
+            formData.append('response_format', 'verbose_json');
+        }
+        // Leave language unset unless explicitly requested so STT transcribes in the spoken language
+        if (!isAutoLang) {
+            formData.append('language', requestedLanguage);
+        }
+        if (effectivePrompt) {
+            formData.append('prompt', effectivePrompt);
+        }
+
+        const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+            },
+            body: formData,
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+            console.error('❌ [VoiceController] Transcription API error:', data);
+            return res.status(response.status).json({
+                error: data?.error?.message || 'Transcription failed',
+            });
+        }
+
+        let transcript = data.text || '';
+        if (Array.isArray(data.segments) && data.segments.length > 0) {
+            transcript = data.segments
+                .filter((seg) => (seg.no_speech_prob ?? 0) < 0.65 && (seg.avg_logprob ?? 0) > -1.1)
+                .map((seg) => seg.text || '')
+                .join(' ');
+        }
+
+        return res.status(200).json({ text: sanitizeTranscriptText(transcript) });
+    } catch (error) {
+        console.error('❌ [VoiceController] Transcription Failure:', error);
+        return res.status(500).json({
+            error: 'Voice transcription failed',
+            details: error.message,
+        });
+    }
+};

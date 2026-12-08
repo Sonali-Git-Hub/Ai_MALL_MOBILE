@@ -16,6 +16,8 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import UserModel from '../models/User.js';
 import generateTokenAndSetCookies from '../utils/generateTokenAndSetCookies.js';
+import { welcomeEmail } from '../utils/Email.js';
+import { recordDeviceAndNotify } from '../utils/deviceTracking.js';
 
 const router = express.Router();
 
@@ -108,21 +110,25 @@ router.post('/handoff', async (req, res) => {
 
   try {
     // JIT Provisioning
-    let user = await UserModel.findOne({ email });
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    let user = await UserModel.findOne({ email: normalizedEmail });
+    const isNewUser = !user;
 
     if (!user) {
-      console.log(`[SSO] JIT provisioning AIMALL user → ${email} (from: ${from})`);
+      console.log(`[SSO] JIT provisioning AIMALL user → ${normalizedEmail} (from: ${from})`);
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(crypto.randomBytes(20).toString('hex'), salt);
       user = await UserModel.create({
-        name: name || email.split('@')[0],
-        email,
+        name: name || normalizedEmail.split('@')[0],
+        email: normalizedEmail,
         password: hashedPassword,
         isVerified: true,
       });
+      await recordDeviceAndNotify(user, req, { isSignup: true });
+      void welcomeEmail(user.name, user.email).catch(() => {});
     } else {
       user.lastLogin = new Date();
-      await user.save();
+      await recordDeviceAndNotify(user, req);
     }
 
     // Issue a full AIMALL session JWT
@@ -166,21 +172,24 @@ router.post('/uwo-login', async (req, res) => {
   }
 
   try {
-    let user = await UserModel.findOne({ email });
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    let user = await UserModel.findOne({ email: normalizedEmail });
 
     if (!user) {
-      console.log(`[UWO SSO] JIT provisioning AIMALL user → ${email}`);
+      console.log(`[UWO SSO] JIT provisioning AIMALL user → ${normalizedEmail}`);
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(crypto.randomBytes(20).toString('hex'), salt);
       user = await UserModel.create({
-        name: name || email.split('@')[0],
-        email,
+        name: name || normalizedEmail.split('@')[0],
+        email: normalizedEmail,
         password: hashedPassword,
         isVerified: true,
       });
+      await recordDeviceAndNotify(user, req, { isSignup: true });
+      void welcomeEmail(user.name, user.email).catch(() => {});
     } else {
       user.lastLogin = new Date();
-      await user.save();
+      await recordDeviceAndNotify(user, req);
     }
 
     // Issue a full AIMALL session JWT

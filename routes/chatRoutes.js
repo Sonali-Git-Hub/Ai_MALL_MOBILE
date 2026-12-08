@@ -1,3 +1,5 @@
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import mongoose from "mongoose";
 import express from "express"
 import ChatSession from "../models/ChatSession.js"
@@ -9,6 +11,7 @@ import { verifyToken, optionalVerifyToken } from "../middleware/authorization.js
 import { identifyGuest } from "../middleware/guestMiddleware.js";
 import { uploadToCloudinary } from "../services/cloudinary.service.js";
 import mammoth from "mammoth";
+import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { detectMode, getModeSystemInstruction } from "../utils/modeDetection.js";
 import { detectIntent, extractReminderDetails, detectLanguage, getVoiceSystemInstruction } from "../utils/voiceAssistant.js";
 import Reminder from "../models/Reminder.js";
@@ -80,13 +83,14 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
             const isASeries = agentUrl.includes('a-series') || agentUrl.includes('aseries') || agentUrl.includes('/series')
               || vendorName.includes('a-series') || vendorName.includes('aseries');
             const marketplace = 'AI-MALL Marketplace';
-            const desc = a.description ? a.description.substring(0, 100).replace(/\n/g, ' ') + '...' : cat;
-            categorized[cat].push(`- ${a.agentName} [${marketplace}] (Best for: ${desc})`);
+            const desc = a.description ? a.description.substring(0, 70).replace(/\n/g, ' ') + '...' : cat;
+            const urlNote = a.url ? ` — ${a.url}` : '';
+            categorized[cat].push(`- ${a.agentName} [${marketplace}] (${desc})${urlNote}`);
           });
 
-          let contextStr = "Here are the REAL agents currently available, with their correct marketplace:\n";
+          let contextStr = `Total live approved agents in AI-MALL Marketplace: ${approvedAgents.length}:\n`;
           for (const [cat, agentsList] of Object.entries(categorized)) {
-            contextStr += `Category [${cat}]:\n${agentsList.slice(0, 4).join('\n')}\n`; // Top 4 per category
+            contextStr += `Category [${cat}]:\n${agentsList.join('\n')}\n`;
           }
           cachedAgentsList = contextStr;
         }
@@ -194,7 +198,7 @@ router.post("/", optionalVerifyToken, identifyGuest, async (req, res) => {
 🚨 ABSOLUTE RULE — NO EXCEPTIONS — READ BEFORE EVERY RESPONSE 🚨
 ════════════════════════════════════════════════════════════════
 
-You are AISA™ — the intelligent AI assistant and ecosystem routing guide for the UWO Ecosystem (AI Mall, AI Ads, UWO Connect, AIEducation, AISA Connect).
+You are AISA™ — the intelligent AI assistant and ecosystem routing guide for the UWO Ecosystem (AI Mall, AI Ads, UWO Connect, AIEducation).
 
 ⛔ STRICTLY FORBIDDEN — NEVER DO THESE:
 - NEVER name, list, mention, or recommend ANY external competitor or tool outside UWO.
@@ -236,13 +240,12 @@ Whenever a user's requirement matches one of the core UWO platforms, guide them 
      - At the very end of your response, always add: 🎓 **Start your learning journey → [AIEducation™](https://education.uwo24.com/login)**
      - Embed this signal tag at the end: {{UWO_PLATFORM:AI_EDUCATION}}
 
-4. 💬 IF USER WANTS WHATSAPP BUSINESS AUTOMATION OR BULK MESSAGING:
-   - Primary Platform: **AISA Connect** (https://connect.aisa24.com/login)
+4. ⚖️ IF USER ASKS ABOUT LEGAL, LAW, CONTRACTS, COMPLIANCE, OR AI LEGAL:
+   - Primary Platform: **AI Legal™** (https://ailegal.aisa24.com)
    - What to do:
-     - Recommend **AISA Connect**.
-     - Explain benefits: WhatsApp Business automation, bulk customer engagement, unified lead management.
-     - Provide CTA link: [Open AISA Connect →](https://connect.aisa24.com/login)
-     - Embed this signal tag at the end: {{UWO_PLATFORM:AISA_CONNECT}}
+     - Warmly acknowledge their legal requirement and recommend **AI Legal™** as UWO's dedicated AI legal assistant.
+     - Explain benefits: legal research, contract drafting & review, compliance support, and fast legal document analysis.
+     - Provide CTA link: [Launch AI Legal™ →](https://ailegal.aisa24.com)
 
 5. 🛒 IF USER ASKS ABOUT GENERAL AI TOOLS, AGENTS, OR EXPLORING THE CATALOG:
    - Primary Platform: **AI-MALL Marketplace** (https://aimall24.com/dashboard/marketplace)
@@ -269,8 +272,9 @@ Whenever a user's requirement matches one of the core UWO platforms, guide them 
 ${cachedAgentsList}
 
 🌐 LANGUAGE RULE:
-- User writes in Hindi/Hinglish → reply in Hindi/Hinglish with the same energy.
-- User writes in English → reply in English.
+- User writes in English → reply strictly in English (unless they explicitly ask for another language).
+- User writes in Roman Hinglish (Hindi words written in English/Latin letters, e.g. "kya hai batao") → reply in Roman Hinglish (Latin letters), NOT Devanagari Hindi.
+- User writes in Devanagari Hindi (हिंदी) → reply in Devanagari Hindi.
 
 ════════════════════════════════════════════════════════════════`;
 
@@ -280,15 +284,16 @@ AGENT RECOMMENDATION RULE:
 After completing your response, ALWAYS add a closing tip at the very END. It must:
 - Be separated from your main answer by a blank line.
 - Mention EXACTLY 2 agents from AI-MALL Marketplace.
-- LANGUAGE RULE: Match the user's language (Hindi/Hinglish or English).
+- LANGUAGE RULE: Strictly match the user's language and script (English → English, Roman Hinglish → Roman Hinglish, Devanagari Hindi → Devanagari Hindi).
 - Use this format:
   - English: 💡 **Pro Tip:** Want to do more? Try **[Agent 1]** & **[Agent 2]** on the **[AI-MALL Marketplace](https://aimall24.com/dashboard/marketplace)** for [one-line benefit].
+  - Hinglish: 💡 **Pro Tip:** Aur better results ke liye **[Agent 1]** aur **[Agent 2]** ko **[AI-MALL Marketplace](https://aimall24.com/dashboard/marketplace)** par try karein — [one-line benefit].
   - Hindi: 💡 **Pro Tip:** और बेहतर करें? **[Agent 1]** और **[Agent 2]** को **[AI-MALL Marketplace](https://aimall24.com/dashboard/marketplace)** पर आज़माएं — [one-line benefit].
 
 CRITICAL:
 - Agent names MUST be copied EXACTLY from the available list. NEVER invent names.
 - Never add this tip if triggering a generate_image or generate_video action.
-- If your response is ALREADY recommending a specific UWO platform (such as AI Ads, UWO Connect, AIEducation, or AISA Connect), do NOT add a conflicting generic pro tip.
+- If your response is ALREADY recommending a specific UWO platform (such as AI Ads, UWO Connect, or AIEducation), do NOT add a conflicting generic pro tip.
 
 ${cachedAgentsList}`;
 
@@ -304,15 +309,12 @@ ${cachedAgentsList}`;
         ? modeSystemInstruction + AGENT_LOYALTY_RULE
         : modeSystemInstruction + AGENT_LOYALTY_RULE + `\n\n${PRO_TIP_RULE}`;
     } else {
-      // All other modes — loyalty rule ALWAYS, JSON gen rules + pro tip
+      // All other modes — loyalty rule ALWAYS + explicit media limitation notice
       const MANDATORY_JSON_RULES = `
-MANDATORY: If the user asks to GENERATE AN IMAGE, output ONLY:
-{"action": "generate_image", "prompt": "detailed description"}
-
-MANDATORY: If the user asks to GENERATE A VIDEO, output ONLY:
-{"action": "generate_video", "prompt": "detailed description"}
-
-Do not output any other text or explanation if you are triggering these actions.
+MEDIA LIMITATION:
+- Image generation and video generation are NOT supported on this platform.
+- If the user asks to generate, create, draw, or edit an image, photo, picture, or video, clearly inform them that you cannot generate images or videos right now, and offer to help with text, writing, ideas, coding, or planning instead.
+- Do NOT output {"action": "generate_image"} or {"action": "generate_video"} JSON blocks.
 
 ${isFirstMessage ? '' : PRO_TIP_RULE}`;
       finalSystemInstruction = `${finalSystemInstruction}${AGENT_LOYALTY_RULE}\n\n${MANDATORY_JSON_RULES}`;
@@ -381,42 +383,64 @@ ${isFirstMessage ? '' : PRO_TIP_RULE}`;
     }
 
     async function processDocumentPart(doc, partsArray) {
-      const mimeType = doc.mimeType || 'application/pdf';
+      const mimeType = (doc.mimeType || 'application/pdf').toLowerCase();
+      const docName = doc.name || 'document';
+      const buffer = Buffer.from(doc.base64Data, 'base64');
 
-      // For PDF documents, we can pass binary data directly to Gemini
-      if (mimeType === 'application/pdf') {
-        partsArray.push({
-          inlineData: {
-            data: doc.base64Data,
-            mimeType: mimeType
+      try {
+        if (mimeType === 'application/pdf' || docName.toLowerCase().endsWith('.pdf')) {
+          const parsed = await pdfParse(buffer);
+          const extractedText = (parsed?.text || '').trim();
+          if (extractedText) {
+            partsArray.push({
+              text: `[Attached PDF Document: ${docName}]\n${extractedText.slice(0, 24000)}`,
+            });
+            return;
           }
-        });
-      }
+          partsArray.push({
+            text: `[Attached PDF Document: ${docName} — No selectable text could be extracted; it may be a scanned/image-based PDF.]`,
+          });
+          return;
+        }
 
-      // Extract text for all document types (Word, etc.)
-      if (mimeType.includes('word') || mimeType.includes('officedocument') || mimeType.includes('text')) {
-        try {
-          const buffer = Buffer.from(doc.base64Data, 'base64');
+        if (
+          mimeType.includes('word') ||
+          mimeType.includes('officedocument.wordprocessingml') ||
+          docName.toLowerCase().endsWith('.docx')
+        ) {
           const result = await mammoth.extractRawText({ buffer });
-          if (result.value) {
-            partsArray.push({ text: `[Fallback Text Content of ${doc.name || 'document'}]:\n${result.value}` });
+          if (result?.value?.trim()) {
+            partsArray.push({
+              text: `[Attached Word Document: ${docName}]\n${result.value.trim().slice(0, 24000)}`,
+            });
+            return;
           }
-        } catch (e) {
-          console.warn("Text extraction fallback failed, using binary only", e.message);
         }
-      } else if (doc.mimeType && (doc.mimeType.includes('text') || doc.mimeType.includes('spreadsheet') || doc.mimeType.includes('presentation'))) {
-        try {
-          const buffer = Buffer.from(doc.base64Data, 'base64');
-          let text = `[Attached File: ${doc.name || 'document'}]`;
-          if (doc.mimeType.includes('spreadsheet') || doc.mimeType.includes('excel')) {
-            // Basic indicator for excel, complex parsing omitted for brevity
-            text = `[Attached Spreadsheet: ${doc.name || 'document'}]`;
+
+        if (
+          mimeType.startsWith('text/') ||
+          mimeType.includes('json') ||
+          mimeType.includes('csv') ||
+          mimeType.includes('xml') ||
+          /\.(txt|md|csv|json|log|xml|html|js|ts|py)$/i.test(docName)
+        ) {
+          const plain = buffer.toString('utf8').trim();
+          if (plain) {
+            partsArray.push({
+              text: `[Attached Document: ${docName}]\n${plain.slice(0, 24000)}`,
+            });
+            return;
           }
-          partsArray.push({ text: `[Attached Document Content (${doc.name || 'document'})]:\n${text}` });
-        } catch (e) {
-          console.error("Extraction failed", e);
-          partsArray.push({ text: `[Error reading attached document: ${e.message}]` });
         }
+
+        partsArray.push({
+          text: `[Attached File: ${docName} (${mimeType}) — Please assist the user based on their question.]`,
+        });
+      } catch (e) {
+        console.warn("Document extraction failed:", e?.message || e);
+        partsArray.push({
+          text: `[Attached Document: ${docName} — Unable to read full text (${e?.message || 'parse error'})]`,
+        });
       }
     }
 
@@ -427,6 +451,16 @@ ${isFirstMessage ? '' : PRO_TIP_RULE}`;
     let voiceConfirmation = '';
 
     console.log(`[VOICE ASSISTANT] Intent: ${userIntent}, Language: ${detectedLanguage}`);
+
+    if (detectedMode !== 'FILE_CONVERSION') {
+      const languageDirective =
+        detectedLanguage === 'Hinglish'
+          ? `STRICT RESPONSE LANGUAGE: The user's message is in Roman Hinglish (Hindi written in English/Latin letters). Unless the user explicitly asks for another script/language, write your ENTIRE response in natural Roman Hinglish using English/Latin letters only (do NOT write the reply in Devanagari हिंदी script).`
+          : detectedLanguage === 'Hindi'
+            ? `STRICT RESPONSE LANGUAGE: The user's message is in Hindi (Devanagari). Unless the user explicitly asks for another language, write your ENTIRE response in natural Hindi (Devanagari script).`
+            : `STRICT RESPONSE LANGUAGE: The user's message is in English. Unless the user explicitly asks for another language (e.g. "in Hindi"), write your ENTIRE response in English ONLY — even if the topic or keyword is from Hindi/Sanskrit/Indian culture (such as "samas", "yoga", etc.). Do NOT write in Devanagari Hindi.`;
+      finalSystemInstruction = `${finalSystemInstruction}\n\n${languageDirective}`;
+    }
 
     // If intent is reminder/alarm related, extract details and create reminder
     if (userIntent !== 'casual_chat' && userIntent !== 'clarification_needed') {
@@ -670,6 +704,52 @@ ${isFirstMessage ? '' : PRO_TIP_RULE}`;
     const maxRetries = 3;
 
     const attemptGeneration = async () => {
+      if (process.env.OPENAI_API_KEY && process.env.AI_PROVIDER !== 'vertex') {
+        console.log("[OPENAI] Starting generation attempt...");
+        const userContent = [];
+        for (const p of parts) {
+          if (typeof p?.text === 'string' && p.text.trim()) {
+            userContent.push({ type: 'text', text: p.text });
+          } else if (p?.inlineData?.data && p?.inlineData?.mimeType?.startsWith('image/')) {
+            userContent.push({
+              type: 'image_url',
+              image_url: { url: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}` }
+            });
+          }
+        }
+        if (userContent.length === 0) {
+          userContent.push({ type: 'text', text: content || '' });
+        }
+
+        const openAiMessages = [
+          { role: 'system', content: finalSystemInstruction || 'You are a helpful assistant.' },
+          ...(Array.isArray(history) ? history : []).map((msg) => ({
+            role: msg.role === 'model' || msg.role === 'assistant' ? 'assistant' : 'user',
+            content: msg.content || msg.text || ''
+          })),
+          { role: 'user', content: userContent.length === 1 && userContent[0].type === 'text' ? userContent[0].text : userContent }
+        ];
+
+        const resp = await axios.post(
+          'https://api.openai.com/v1/chat/completions',
+          {
+            model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+            messages: openAiMessages
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+              'Content-Type': 'application/json'
+            },
+            timeout: 60000
+          }
+        );
+
+        const text = resp.data?.choices?.[0]?.message?.content;
+        if (text) return text;
+        throw new Error("Empty response from OpenAI");
+      }
+
       console.log("[VERTEX] Starting generation attempt...");
 
       const tryModel = async (mName) => {
@@ -867,52 +947,25 @@ ${isFirstMessage ? '' : PRO_TIP_RULE}`;
 
       if (extracted) {
         const { data, raw } = extracted;
-        console.log(`[MEDIA GEN] Found trigger JSON: ${raw}`);
+        console.log(`[MEDIA GEN] Blocked unsupported action JSON: ${raw}`);
 
-        // REMOVE processed JSON from the reply text immediately
         reply = reply.replace(raw, '').trim();
-
-        if (data.action === 'generate_video' && data.prompt) {
-          console.log(`[VIDEO GEN] Calling generator for: ${data.prompt}`);
-          const videoUrl = await generateVideoFromPrompt(data.prompt, 5, 'medium');
-          if (videoUrl) {
-            finalResponse.videoUrl = videoUrl;
-            finalResponse.reply = (reply && reply.trim()) ? reply : `Sure, I've generated a video based on your request: "${data.prompt.substring(0, 50)}..."`;
-          } else {
-            finalResponse.reply = (reply && reply.trim()) ? reply : "I attempted to generate a video but encountered an error.";
-          }
-        }
-        else if (data.action === 'generate_image' && data.prompt) {
-          console.log(`[IMAGE GEN] Calling generator for: ${data.prompt}`);
-          // Use a shorter version of prompt for Fallback just in case
-          const safePrompt = data.prompt.length > 400 ? data.prompt.substring(0, 400) : data.prompt;
-
-          try {
-            const imageUrl = await generateImageFromPrompt(data.prompt);
-            if (imageUrl) {
-              finalResponse.imageUrl = imageUrl;
-              // Ensure reply is set, fallback to default if empty
-              finalResponse.reply = (reply && reply.trim()) ? reply : "Here is the image you requested.";
-            }
-          } catch (imgError) {
-            console.warn(`[IMAGE GEN] Vertex failed. Falling back to Pollinations.`);
-            const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(safePrompt)}?width=1024&height=1024&nologo=true&seed=${Math.floor(Math.random() * 1000000)}&model=flux`;
-            finalResponse.imageUrl = pollinationsUrl;
-            finalResponse.reply = (reply && reply.trim()) ? reply : "I've generated this image for you using my fallback engine.";
-          }
+        if (data.action === 'generate_video' || data.action === 'generate_image') {
+          finalResponse.reply =
+            reply ||
+            'Sorry, image and video generation are not supported right now. I can help you with text, writing, coding, planning, or answering questions instead.';
         }
       }
 
-      // 2. Check for Markdown Image triggers (Support frontend instructions)
+      // 2. Strip legacy Markdown Image triggers if the model emits any
       if (!finalResponse.imageUrl) {
         const mdImageRegex = /!\[Image\]\((https:\/\/image\.pollinations\.ai\/prompt\/([^?)]+)[^)]*)\)/;
         const mdMatch = reply.match(mdImageRegex);
         if (mdMatch) {
-          console.log("[MEDIA GEN] Found Pollinations markdown trigger.");
-          finalResponse.imageUrl = mdMatch[1];
-          // Remove the markdown tag from text to avoid double display
           reply = reply.replace(mdMatch[0], '').trim();
-          finalResponse.reply = (reply && reply.trim()) ? reply : "Here is the image you requested.";
+          finalResponse.reply =
+            reply ||
+            'Sorry, image and video generation are not supported right now. I can help you with text, writing, coding, planning, or answering questions instead.';
         }
       }
 
@@ -1001,13 +1054,13 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
     if (userId) {
       const user = await userModel.findById(userId).populate({
         path: 'chatSessions',
-        select: 'sessionId title lastModified userId',
+        select: 'sessionId title lastModified userId isPinned pinnedAt isLocked isArchived projectName shareId isShared',
         options: { sort: { lastModified: -1 } }
       });
       sessions = (user?.chatSessions || []).filter(s => s !== null);
     } else if (guestId) {
       sessions = await ChatSession.find({ guestId })
-        .select('sessionId title lastModified guestId')
+        .select('sessionId title lastModified guestId isPinned pinnedAt isLocked isArchived projectName shareId isShared')
         .sort({ lastModified: -1 });
     }
 
@@ -1015,6 +1068,246 @@ router.get('/', optionalVerifyToken, identifyGuest, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch sessions' });
+  }
+});
+
+// Check whether signed-in user has configured a 4-digit chat lock PIN
+router.get('/lock-pin/status', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId || mongoose.connection.readyState !== 1) {
+      return res.json({ hasPin: false });
+    }
+    const user = await userModel.findById(userId).select('+chatLockPinHash').lean();
+    return res.json({ hasPin: Boolean(user?.chatLockPinHash) });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to check lock PIN' });
+  }
+});
+
+// Create & save 4-digit chat lock PIN onto the user's account record
+router.post('/lock-pin/setup', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    const { pin, confirmPin } = req.body || {};
+    const cleanPin = String(pin || '').trim();
+    const cleanConfirm = String(confirmPin || '').trim();
+
+    if (!/^\d{4}$/.test(cleanPin)) {
+      return res.status(400).json({ error: 'PIN must be exactly 4 digits.' });
+    }
+    if (cleanPin !== cleanConfirm) {
+      return res.status(400).json({ error: 'PIN and confirm PIN do not match.' });
+    }
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const pinHash = await bcrypt.hash(cleanPin, salt);
+    const user = await userModel.findByIdAndUpdate(
+      userId,
+      { $set: { chatLockPinHash: pinHash } },
+      { new: true }
+    );
+    if (!user) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+
+    return res.json({ success: true, hasPin: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to save chat lock PIN' });
+  }
+});
+
+// Verify 4-digit chat lock PIN against the user's account record
+router.post('/lock-pin/verify', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    const cleanPin = String(req.body?.pin || '').trim();
+
+    if (!/^\d{4}$/.test(cleanPin)) {
+      return res.status(400).json({ error: 'Please enter a valid 4-digit PIN.' });
+    }
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const user = await userModel.findById(userId).select('+chatLockPinHash');
+    if (!user || !user.chatLockPinHash) {
+      return res.status(400).json({ error: 'No chat lock PIN has been created yet.' });
+    }
+
+    const matched = await bcrypt.compare(cleanPin, user.chatLockPinHash);
+    if (!matched) {
+      return res.status(401).json({ error: 'Incorrect 4-digit PIN. Please try again.' });
+    }
+
+    return res.json({ success: true, verified: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to verify chat lock PIN' });
+  }
+});
+
+const escapeHtml = (str = '') =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Public read-only view for a shared chat session
+router.get('/shared/:shareId', async (req, res) => {
+  try {
+    const { shareId } = req.params;
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const session = await ChatSession.findOne({
+      $or: [{ shareId }, { sessionId: shareId, isShared: true }],
+    }).lean();
+
+    if (!session || !session.isShared) {
+      return res.status(404).json({ error: 'Shared chat session not found' });
+    }
+
+    const wantsJson =
+      req.query.format === 'json' ||
+      (req.headers.accept &&
+        req.headers.accept.includes('application/json') &&
+        !req.headers.accept.includes('text/html'));
+
+    if (wantsJson) {
+      return res.json({
+        sessionId: session.sessionId,
+        shareId: session.shareId,
+        title: session.title || 'AISA™ Chat',
+        messages: session.messages || [],
+      });
+    }
+
+    const title = escapeHtml(session.title || 'AISA™ Chat');
+    const itemsHtml = (session.messages || [])
+      .map((m) => {
+        const isUser = m.role === 'user';
+        const cleanText = escapeHtml(
+          String(m.content || '').replace(/\{\{UWO_PLATFORM:[^}]+\}\}/g, '').trim()
+        ).replace(/\n/g, '<br/>');
+        if (isUser) {
+          return `<div class="row user"><div class="user-bubble">${cleanText}</div></div>`;
+        }
+        return `<div class="row assistant"><div class="assistant-label">AISA™</div><div class="assistant-text">${cleanText}</div></div>`;
+      })
+      .join('');
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${title} — AISA™</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #F5F2FF; color: #16142A; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+    .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; border-bottom: 1px solid rgba(109,74,255,0.16); margin-bottom: 20px; }
+    .brand { font-weight: 800; color: #6D4AFF; font-size: 18px; }
+    .title { font-size: 16px; font-weight: 700; margin: 0 0 18px; color: #1E1B3A; }
+    .row { margin-bottom: 18px; display: flex; flex-direction: column; }
+    .row.user { align-items: flex-end; }
+    .user-bubble { background: #6D4AFF; color: #FFFFFF; padding: 11px 15px; border-radius: 18px 18px 4px 18px; max-width: 82%; line-height: 1.5; font-size: 15px; }
+    .assistant-label { font-size: 11px; font-weight: 700; color: #6D4AFF; margin-bottom: 4px; letter-spacing: 0.4px; }
+    .assistant-text { font-size: 15px; line-height: 1.6; color: #16142A; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header"><div class="brand">AISA™</div><div>Shared Conversation</div></div>
+    <h1 class="title">${title}</h1>
+    ${itemsHtml || '<p>No messages in this conversation.</p>'}
+  </div>
+</body>
+</html>`);
+  } catch (err) {
+    console.error('[SHARE CHAT ERROR]', err);
+    return res.status(500).json({ error: 'Failed to load shared chat' });
+  }
+});
+
+// Create or retrieve a shareable link for a chat session
+router.post('/:sessionId/share', optionalVerifyToken, identifyGuest, async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { messages: fallbackMessages, title } = req.body || {};
+    const userId = req.user?.id;
+    const guestId = req.guest?.guestId;
+
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const sessionQuery = mongoose.Types.ObjectId.isValid(sessionId)
+      ? { $or: [{ sessionId }, { _id: sessionId }] }
+      : { sessionId };
+    let session = await ChatSession.findOne(sessionQuery);
+
+    if (session) {
+      if (userId && session.userId && session.userId.toString() !== userId) {
+        return res.status(403).json({ error: 'Access denied' });
+      }
+      if (!userId && guestId && session.guestId && session.guestId !== guestId) {
+        return res.status(403).json({ error: 'Access denied' });
+      }
+      const shareId = session.shareId || crypto.randomBytes(8).toString('hex');
+      session = await ChatSession.findByIdAndUpdate(
+        session._id,
+        {
+          $set: {
+            shareId,
+            isShared: true,
+            sharedAt: new Date(),
+          },
+        },
+        { new: true }
+      );
+    } else if (Array.isArray(fallbackMessages) && fallbackMessages.length > 0) {
+      const normalized = fallbackMessages
+        .filter((m) => m && m.content)
+        .map((m, idx) => ({
+          id: m.id || `share_${Date.now()}_${idx}`,
+          role: m.role === 'assistant' || m.role === 'model' ? 'model' : 'user',
+          content: String(m.content),
+          timestamp: Date.now(),
+        }));
+      session = new ChatSession({
+        sessionId,
+        userId: userId && mongoose.Types.ObjectId.isValid(userId) ? userId : undefined,
+        guestId: !userId ? guestId : undefined,
+        title: title || normalized[0]?.content?.slice(0, 42) || 'New Chat',
+        messages: normalized,
+        shareId: crypto.randomBytes(8).toString('hex'),
+        isShared: true,
+        sharedAt: new Date(),
+      });
+      await session.save();
+    } else {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const shareUrl = `${origin}/api/chat/shared/${session.shareId}`;
+
+    return res.json({
+      success: true,
+      sessionId: session.sessionId,
+      shareId: session.shareId,
+      shareUrl,
+    });
+  } catch (err) {
+    console.error('[SHARE LINK ERROR]', err);
+    return res.status(500).json({ error: 'Failed to create share link' });
   }
 });
 
@@ -1290,6 +1583,79 @@ router.patch('/:sessionId/title', optionalVerifyToken, identifyGuest, async (req
   }
 });
 
+// Update chat session metadata (pin, lock, archive, project)
+router.patch('/:sessionId/meta', optionalVerifyToken, identifyGuest, async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { isPinned, isLocked, isArchived, projectName, pin } = req.body || {};
+    const userId = req.user?.id;
+    const guestId = req.guest?.guestId;
+
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ error: 'Database unavailable' });
+    }
+
+    const query = { sessionId };
+    if (userId) query.userId = userId;
+    else if (guestId) query.guestId = guestId;
+    else return res.status(401).json({ error: 'Unauthorized' });
+
+    if (typeof isLocked === 'boolean') {
+      if (!userId) {
+        return res.status(401).json({ error: 'Please sign in to lock chats.' });
+      }
+      const user = await userModel.findById(userId).select('+chatLockPinHash');
+      if (!user?.chatLockPinHash) {
+        return res.status(400).json({ error: 'Please create your 4-digit Chat Lock PIN first.' });
+      }
+      if (isLocked === false) {
+        const cleanPin = String(pin || '').trim();
+        if (!/^\d{4}$/.test(cleanPin)) {
+          return res.status(400).json({ error: 'Enter your 4-digit PIN to unlock this chat.' });
+        }
+        const matched = await bcrypt.compare(cleanPin, user.chatLockPinHash);
+        if (!matched) {
+          return res.status(401).json({ error: 'Incorrect 4-digit PIN. Please try again.' });
+        }
+      }
+    }
+
+    const updates = {};
+    if (typeof isPinned === 'boolean') {
+      updates.isPinned = isPinned;
+      updates.pinnedAt = isPinned ? new Date() : null;
+    }
+    if (typeof isLocked === 'boolean') {
+      updates.isLocked = isLocked;
+    }
+    if (typeof isArchived === 'boolean') {
+      updates.isArchived = isArchived;
+    }
+    if (typeof projectName === 'string') {
+      updates.projectName = projectName.trim();
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: 'No valid metadata updates provided' });
+    }
+
+    const session = await ChatSession.findOneAndUpdate(
+      query,
+      { $set: updates },
+      { new: true }
+    );
+
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found or access denied' });
+    }
+
+    return res.json({ success: true, session });
+  } catch (err) {
+    console.error(`[CHAT META ERROR] ${err.message}`);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 router.delete('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res) => {
   try {
     const { sessionId } = req.params;
@@ -1300,6 +1666,13 @@ router.delete('/:sessionId', optionalVerifyToken, identifyGuest, async (req, res
     if (userId) query.userId = userId;
     else if (guestId) query.guestId = guestId;
     else return res.status(401).json({ error: "Unauthorized" });
+
+    const existing = await ChatSession.findOne(query);
+    if (existing?.isLocked) {
+      return res.status(403).json({
+        error: 'This chat is locked. Unlock it with your 4-digit PIN before deleting.',
+      });
+    }
 
     const session = await ChatSession.findOneAndDelete(query);
     if (session && userId) {

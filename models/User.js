@@ -104,8 +104,23 @@ const userSchema = new mongoose.Schema({
         type: Object,
         default: {}
     },
+    expoPushTokens: {
+        type: [String],
+        default: []
+    },
+    knownDevices: [{
+        fingerprint: { type: String, required: true },
+        label: { type: String, default: 'Unknown Device' },
+        ip: { type: String, default: '' },
+        firstSeen: { type: Date, default: Date.now },
+        lastSeen: { type: Date, default: Date.now }
+    }],
     lastLogin: {
         type: Date
+    },
+    chatLockPinHash: {
+        type: String,
+        select: false
     }
 
 }, { timestamps: true });

@@ -3,7 +3,8 @@ import bcrypt from "bcryptjs";
 import UserModel from "../models/User.js";
 import generateTokenAndSetCookies from "../utils/generateTokenAndSetCookies.js";
 import { generateOTP } from "../utils/verifiacitonCode.js";
-import { sendVerificationEmail, sendResetPasswordEmail, sendResetPasswordOTPEmail, sendPasswordResetSuccessEmail } from "../utils/Email.js";
+import { sendVerificationEmail, sendResetPasswordEmail, sendResetPasswordOTPEmail, sendPasswordResetSuccessEmail, welcomeEmail } from "../utils/Email.js";
+import { recordDeviceAndNotify } from "../utils/deviceTracking.js";
 import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import axios from "axios";
@@ -24,7 +25,8 @@ router.get("/signup", (req, res) => {
 // ====================== SIGNUP =======================
 router.post("/signup", async (req, res) => {
   try {
-    const { name, email, password, language } = req.body;
+    const { name, password, language } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     // Check user exists
     const existingUser = await UserModel.findOne({ email });
@@ -37,34 +39,32 @@ router.post("/signup", async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    const verificationCode = generateOTP();
-
-    // Create user
+    // Create user as verified and send welcome email
     const newUser = await UserModel.create({
       name,
       email,
       password: hashedPassword,
-      verificationCode,
+      isVerified: true,
     });
+
+    await recordDeviceAndNotify(newUser, req, { isSignup: true });
 
     // Generate token cookie
     const token = generateTokenAndSetCookies(res, newUser._id, newUser.email, newUser.name, newUser.role);
 
-
-    // Send OTP email (don't block signup if email fails)
+    // Send Welcome email (don't block signup if email fails)
     try {
-      await sendVerificationEmail(newUser.email, newUser.name, newUser.verificationCode, language);
-      console.log(`✅ OTP email sent successfully to ${newUser.email} (Lang: ${language})`);
+      await welcomeEmail(newUser.name, newUser.email);
+      console.log(`✅ Welcome email sent successfully to ${newUser.email}`);
     } catch (emailError) {
-      console.error(`⚠️ Failed to send OTP email to ${newUser.email}:`, emailError);
-      // Continue with signup even if email fails - user can request resend later
+      console.error(`⚠️ Failed to send welcome email to ${newUser.email}:`, emailError);
     }
 
     res.status(201).json({
       id: newUser._id,
       name: newUser.name,
       email: newUser.email,
-      message: "Verification code sent successfully",
+      message: "Account created successfully",
       token: token,
     });
   } catch (err) {
@@ -76,26 +76,29 @@ router.post("/signup", async (req, res) => {
 // ====================== LOGIN =======================
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     // Find user
     const user = await UserModel.findOne({ email });
     if (!user) {
-      return res.status(401).json({ error: "Invalid email or password" });
+      return res.status(404).json({
+        error: "No account exists with this email.",
+      });
     }
 
     // Compare hashed password
     const isCorrect = await bcrypt.compare(password, user.password);
     if (!isCorrect) {
-      return res.status(401).json({ error: "Invalid email or password" });
+      return res.status(401).json({ error: "Incorrect password. Please try again." });
     }
 
     // Generate token
     const token = generateTokenAndSetCookies(res, user._id, user.email, user.name, user.role);
 
-    // Update lastLogin
+    // Update lastLogin and record device (sends login or new-device alert email)
     user.lastLogin = new Date();
-    await user.save();
+    await recordDeviceAndNotify(user, req);
 
     res.status(201).json({
       id: user._id,
@@ -117,11 +120,12 @@ router.post("/login", async (req, res) => {
 // ====================== FORGOT PASSWORD =======================
 router.post("/forgot-password", async (req, res) => {
   try {
-    const { email, language } = req.body;
+    const { language } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
     const user = await UserModel.findOne({ email });
 
     if (!user) {
-      return res.status(404).json({ error: "User not found with this email" });
+      return res.status(404).json({ error: "No account exists with this email." });
     }
 
     // Generate OTP
@@ -150,7 +154,8 @@ router.post("/forgot-password", async (req, res) => {
 // ====================== VERIFY OTP ONLY =======================
 router.post("/verify-otp", async (req, res) => {
   try {
-    const { email, otp } = req.body;
+    const { otp } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     const user = await UserModel.findOne({
       email,
@@ -173,7 +178,8 @@ router.post("/verify-otp", async (req, res) => {
 // ====================== VERIFY OTP & RESET PASSWORD =======================
 router.post("/verify-reset-otp", async (req, res) => {
   try {
-    const { email, otp, newPassword, language } = req.body;
+    const { otp, newPassword, language } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
 
     const user = await UserModel.findOne({
       email,
@@ -244,6 +250,12 @@ router.post("/reset-password/:token", async (req, res) => {
 
     await user.save();
 
+    try {
+      await sendPasswordResetSuccessEmail(user.email, user.name);
+    } catch (emailErr) {
+      console.error("Failed to send password reset success email:", emailErr);
+    }
+
     res.status(200).json({ message: "Password Updated Successfully" });
 
   } catch (err) {
@@ -279,44 +291,66 @@ router.post("/google", async (req, res) => {
     let email, name, picture;
 
     if (token) {
-      // Handle ID Token
       const googleClientId = process.env.GOOGLE_CLIENT_ID || "743928421487-11ekdipsot3ai7elrfq6j90t2qiiu37f.apps.googleusercontent.com";
+      const audiences = [googleClientId, process.env.GOOGLE_ANDROID_CLIENT_ID].filter(Boolean);
       const client = new OAuth2Client(googleClientId);
-      const ticket = await client.verifyIdToken({
-        idToken: token,
-        audience: googleClientId,
-      });
-      const payload = ticket.getPayload();
-      email = payload.email;
-      name = payload.name;
-      picture = payload.picture;
-    } else if (access_token) {
-      // Handle Access Token (for custom buttons using useGoogleLogin)
+      try {
+        const ticket = await client.verifyIdToken({
+          idToken: token,
+          audience: audiences.length > 1 ? audiences : googleClientId,
+        });
+        const payload = ticket.getPayload();
+        email = payload.email;
+        name = payload.name;
+        picture = payload.picture;
+      } catch (idErr) {
+        if (!access_token) throw idErr;
+      }
+    }
+
+    if (!email && access_token) {
       const response = await axios.get(`https://www.googleapis.com/oauth2/v3/userinfo?access_token=${access_token}`);
       email = response.data.email;
       name = response.data.name;
       picture = response.data.picture;
-    } else {
-      return res.status(400).json({ error: "Missing token or access_token" });
     }
 
+    if (!email) {
+      return res.status(400).json({ error: "Missing valid Google token or email" });
+    }
+
+    email = String(email).trim().toLowerCase();
+    const resolvedName = String(name || "").trim() || email.split("@")[0] || "User";
     let user = await UserModel.findOne({ email });
+    const isNewGoogleUser = !user;
 
     if (!user) {
       user = await UserModel.create({
-        name,
+        name: resolvedName,
         email,
         avatar: picture,
         isVerified: true,
         password: Buffer.from(crypto.randomBytes(16)).toString('hex'), // Random password for Google signup
       });
+    } else if (picture && (!user.avatar || user.avatar === '/User.jpeg')) {
+      user.avatar = picture;
     }
 
     const authToken = generateTokenAndSetCookies(res, user._id, user.email, user.name, user.role);
 
-    // Update lastLogin
+    // Update lastLogin & notify user via AISA email
     user.lastLogin = new Date();
-    await user.save();
+    if (isNewGoogleUser) {
+      await recordDeviceAndNotify(user, req, { isSignup: true });
+      try {
+        await welcomeEmail(user.name, user.email);
+        console.log(`✅ Google welcome email sent to ${user.email}`);
+      } catch (err) {
+        console.error("Google welcome email failed:", err);
+      }
+    } else {
+      await recordDeviceAndNotify(user, req);
+    }
 
     res.status(200).json({
       id: user._id,
@@ -342,10 +376,48 @@ router.get("/me", verifyToken, async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: "User not found" });
     }
+    await recordDeviceAndNotify(user, req, { onlyIfNewDevice: true });
     res.status(200).json(user);
   } catch (err) {
     console.error("Session Verification Error:", err);
     res.status(500).json({ error: "Server error during session verification" });
+  }
+});
+
+// ====================== CHANGE PASSWORD (LOGGED-IN USER) =======================
+router.post("/change-password", verifyToken, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!newPassword || String(newPassword).length < 6) {
+      return res.status(400).json({ error: "New password must be at least 6 characters" });
+    }
+
+    const user = await UserModel.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+
+    if (currentPassword && user.password) {
+      const isMatch = await bcrypt.compare(currentPassword, user.password);
+      if (!isMatch) {
+        return res.status(400).json({ error: "Current password is incorrect" });
+      }
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(newPassword, salt);
+    await user.save();
+
+    try {
+      await sendPasswordResetSuccessEmail(user.email, user.name);
+    } catch (emailErr) {
+      console.error("Failed to send change password email:", emailErr);
+    }
+
+    return res.status(200).json({ message: "Password changed successfully" });
+  } catch (err) {
+    console.error("Change Password Error:", err);
+    return res.status(500).json({ error: "Failed to change password" });
   }
 });
 

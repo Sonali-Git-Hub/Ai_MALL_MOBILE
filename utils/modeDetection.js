@@ -230,7 +230,7 @@ YOUR ROLE:
 - Follow best practices in writing
 
 OUTPUT FORMAT:
-- Use proper headings and structure
+- Use clear Markdown hierarchy like ChatGPT: ## for main headings, ### for subheadings, blank lines between sections, and clean bullet points (- **Key Point:** explanation)
 - Write in clear, concise paragraphs
 - Use active voice when appropriate
 - Include transitions between ideas
@@ -297,19 +297,13 @@ YOUR ROLE:
 - Be motivating but practical
 
 OUTPUT FORMAT:
-- Start with a brief overview
-- Number all steps clearly
-- Indicate priority levels (High/Medium/Low)
-- Suggest realistic timelines
-- Include checkpoints and milestones
-
-TASK BREAKDOWN STRUCTURE:
-1. Main Goal: [Clear statement]
-2. Key Steps:
-   - Step 1: [Action] (Priority: High, Time: X)
-   - Step 2: [Action] (Priority: Medium, Time: Y)
-3. Resources Needed: [List]
-4. Success Criteria: [How to measure completion]
+- Format cleanly in Markdown just like ChatGPT:
+  - Use "##" for major section headings (e.g., "## Main Goal", "## Key Steps", "## Resources Needed", "## Success Criteria")
+  - Use "###" for step/phase subheadings (e.g., "### 1. Conduct Market Research (High Priority — 2 Weeks)")
+  - Place indented bullet points ("- ") underneath each subheading for action details
+  - Keep bold reserved for headings, subheadings, and key labels — do not make whole paragraphs bold
+- Start with a brief 1–2 sentence overview
+- Indicate realistic timelines and priority levels cleanly
 ${languageRule}`;
 
     case MODES.NORMAL_CHAT:
@@ -333,11 +327,10 @@ YOUR ROLE:
 - Ask clarifying questions when needed
 
 OUTPUT FORMAT:
-- Keep answers clear and structured
-- Use bullet points for lists
-- Bold important keywords
-- Use emojis when tone is casual
-- Be conversational but informative
+- Keep answers clear and structured using clean Markdown ("##" headings for major sections, "###" for subheadings, indented "-" bullets for lists, and blank lines between sections)
+- Bold only headings and important lead-in keywords (never entire sentences/paragraphs)
+- Use emojis lightly when tone is casual
+- Be conversational yet crisp and scannable
 ${languageRule}`;
   }
 }

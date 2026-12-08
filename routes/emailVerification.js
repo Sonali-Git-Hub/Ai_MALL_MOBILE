@@ -1,6 +1,7 @@
 import express from "express"
 import userModel from "../models/User.js"
 import { welcomeEmail, sendVerificationEmail } from "../utils/Email.js"
+import { recordDeviceAndNotify } from "../utils/deviceTracking.js"
 import generateTokenAndSetCookies from "../utils/generateTokenAndSetCookies.js"
 import { generateOTP } from "../utils/verifiacitonCode.js"
 const router = express.Router()
@@ -8,7 +9,9 @@ const router = express.Router()
 
 router.post("/", async (req, res) => {
     try {
-        const { code, email, language } = req.body;
+        const code = req.body.code;
+        const email = String(req.body.email || "").trim().toLowerCase();
+        const language = req.body.language;
 
         console.log(`🔍 Verification attempt for: ${email}`);
         console.log(`🔍 Received code: ${code}`);
@@ -30,7 +33,7 @@ router.post("/", async (req, res) => {
         if (user.verificationCode == code) {
             user.isVerified = true;
             user.verificationCode = undefined;
-            await user.save();
+            await recordDeviceAndNotify(user, req, { isSignup: true });
 
             const token = generateTokenAndSetCookies(res, user._id, email, user.name, user.role);
 
@@ -63,7 +66,8 @@ router.post("/", async (req, res) => {
 // Resend OTP endpoint
 router.post("/resend", async (req, res) => {
     try {
-        const { email, language } = req.body;
+        const email = String(req.body.email || "").trim().toLowerCase();
+        const language = req.body.language;
 
         if (!email) {
             return res.status(400).json({ error: "Email is required" });

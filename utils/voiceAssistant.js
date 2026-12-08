@@ -165,17 +165,16 @@ function generateVoiceMessage(title, originalMessage) {
  * Detect language from message
  */
 export function detectLanguage(message) {
+    const text = String(message || '').trim();
     const hindiPattern = /[\u0900-\u097F]/; // Devanagari script
-    const hinglishKeywords = ['hai', 'ka', 'ke', 'ko', 'me', 'se', 'aur', 'kya', 'kaise'];
 
-    if (hindiPattern.test(message)) {
+    if (hindiPattern.test(text)) {
         return 'Hindi';
     }
 
-    const lowerMessage = message.toLowerCase();
-    const hasHinglish = hinglishKeywords.some(kw => lowerMessage.includes(` ${kw} `));
+    const hinglishRegex = /\b(hai|hain|ho|hun|hoon|kya|kaise|kaisa|kaisi|batao|bata|karo|krna|karna|mujhe|mujhko|mera|meri|mere|tum|aap|yaar|bhai|nahi|nhi|kyu|kyun|kyunki|matlab|samjhao|samjha|chahiye|chaiye|hota|hoti|hote|ka|ke|ki|ko|se|mein|par|aur|bhi|toh|woh|yeh|iss|uss|abhi|aaj)\b/i;
 
-    if (hasHinglish) {
+    if (hinglishRegex.test(text)) {
         return 'Hinglish';
     }
 

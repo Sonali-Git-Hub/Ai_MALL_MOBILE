@@ -1,594 +1,216 @@
-export const Verification_Email_Template = `
-<!DOCTYPE html>
+const AISA_EMAIL_YEAR = new Date().getFullYear();
+
+function wrapAisaEmail({ title, heading, subtitle, bodyHtml, headerGradient = 'linear-gradient(135deg, #5B46F6 0%, #7C3AED 100%)' }) {
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Your Email - AISA™</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            margin: 0;
-            padding: 0;
-            background-color: #f4f4f4;
-            line-height: 1.6;
-        }
-        .container {
-            max-width: 600px;
-            margin: 30px auto;
-            background: #ffffff;
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-            overflow: hidden;
-            border: 1px solid #ddd;
-        }
-        .header {
-            background-color: #5555ff;
-            color: white;
-            padding: 30px 20px;
-            text-align: center;
-        }
-        .header h1 {
-            margin: 0;
-            font-size: 26px;
-            font-weight: bold;
-        }
-        .content {
-            padding: 30px 25px;
-            color: #333;
-        }
-        .greeting {
-            font-size: 16px;
-            margin-bottom: 20px;
-            color: #333;
-        }
-        .verification-code {
-            display: block;
-            margin: 25px 0;
-            font-size: 32px;
-            color: #5555ff;
-            background: #f0f0ff;
-            border: 2px dashed #5555ff;
-            padding: 20px;
-            text-align: center;
-            border-radius: 8px;
-            font-weight: bold;
-            letter-spacing: 4px;
-            font-family: 'Courier New', monospace;
-        }
-        .info-text {
-            font-size: 15px;
-            color: #555;
-            margin: 15px 0;
-        }
-        .expiry-notice {
-            background-color: #fff9e6;
-            border-left: 4px solid #ffcc00;
-            padding: 12px 15px;
-            margin: 20px 0;
-            border-radius: 4px;
-            font-size: 14px;
-            color: #666;
-        }
-        .security-note {
-            margin-top: 25px;
-            padding: 15px;
-            background-color: #f8f9fa;
-            border-radius: 5px;
-            font-size: 13px;
-            color: #666;
-        }
-        .footer {
-            background-color: #f4f4f4;
-            padding: 20px;
-            text-align: center;
-            color: #777;
-            font-size: 12px;
-            border-top: 1px solid #ddd;
-        }
-        .footer p {
-            margin: 5px 0;
-        }
-        .footer a {
-            color: #5555ff;
-            text-decoration: none;
-        }
-        p {
-            margin: 0 0 15px;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title}</title>
 </head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>🔐 Verify Your Email</h1>
-        </div>
-        <div class="content">
-            <p class="greeting">Hello {name},</p>
-            <p class="info-text">
-                Thank you for signing up with AISA™! To complete your registration, please verify your email address using the code below:
-            </p>
-            <span class="verification-code">{verificationCode}</span>
-            <div class="expiry-notice">
-                ⏱️ This verification code will expire in 15 minutes for security purposes.
-            </div>
-            <p class="info-text">
-                Simply enter this code on the verification page to activate your account and start chatting with AISA™.
-            </p>
-            <div class="security-note">
-                <strong>🛡️ Security Notice:</strong> If you did not create an account with AISA™, please disregard this email. No further action is required, and your email address will not be used.
-            </div>
-        </div>
-        <div class="footer">
-            <p><strong>AISA™</strong> - Your Intelligent AI Chat Assistant</p>
-            <p>&copy; ${new Date().getFullYear()} AISA™. All rights reserved.</p>
-            <p>Need help? Contact us at <a href="mailto:support@aimall.com">support@aimall.com</a></p>
-        </div>
-    </div>
+<body style="margin:0;padding:0;background-color:#F3EEFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#1E1B4B;line-height:1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F3EEFF;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#FFFFFF;border-radius:20px;overflow:hidden;border:1.5px solid #DDD6FE;box-shadow:0 12px 30px rgba(91,70,246,0.12);">
+          <tr>
+            <td align="center" style="background:${headerGradient};padding:28px 24px 24px;color:#FFFFFF;">
+              <img src="cid:aisa-logo" alt="AISA™" width="56" height="56" style="display:block;margin:0 auto 10px;border:0;" />
+              <div style="font-size:13px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;opacity:0.95;margin-bottom:6px;">
+                AISA<sup style="font-size:9px;vertical-align:super;">TM</sup>
+              </div>
+              <h1 style="margin:0;font-size:23px;font-weight:800;color:#FFFFFF;line-height:1.25;">${heading}</h1>
+              ${subtitle ? `<p style="margin:6px 0 0;font-size:14px;color:#EDE9FE;">${subtitle}</p>` : ''}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 26px;color:#312E59;font-size:15px;">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="background-color:#FAF8FF;padding:18px 22px;border-top:1px solid #EDE9FE;color:#64748B;font-size:12px;">
+              <p style="margin:0 0 4px;"><strong style="color:#4F46E5;">AISA™</strong> — Your Intelligent AI Assistant</p>
+              <p style="margin:0;">&copy; ${AISA_EMAIL_YEAR} AISA™. All rights reserved.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
-</html>
-`;
+</html>`;
+}
 
-export const Welcome_Email_Template = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Welcome to AISA™</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            margin: 0;
-            padding: 0;
-            background-color: #f4f4f4;
-            color: #333;
-            line-height: 1.6;
-        }
-        .container {
-            max-width: 600px;
-            margin: 30px auto;
-            background: #ffffff;
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-            overflow: hidden;
-            border: 1px solid #ddd;
-        }
-        .header {
-            background-color: #007BFF;
-            color: white;
-            padding: 30px 20px;
-            text-align: center;
-        }
-        .header h1 {
-            margin: 0;
-            font-size: 28px;
-            font-weight: bold;
-        }
-        .header p {
-            margin: 10px 0 0;
-            font-size: 16px;
-            opacity: 0.9;
-        }
-        .content {
-            padding: 30px 25px;
-        }
-        .welcome-message {
-            font-size: 18px;
-            margin: 0 0 20px;
-            color: #333;
-        }
-        .intro-text {
-            font-size: 15px;
-            color: #555;
-            margin-bottom: 25px;
-            line-height: 1.7;
-        }
-        .features-section {
-            background-color: #f8f9fa;
-            padding: 20px;
-            border-radius: 8px;
-            margin: 25px 0;
-        }
-        .features-title {
-            font-size: 17px;
-            font-weight: bold;
-            color: #007BFF;
-            margin: 0 0 15px;
-        }
-        .features-list {
-            margin: 0;
-            padding: 0 0 0 20px;
-        }
-        .features-list li {
-            margin: 12px 0;
-            font-size: 14px;
-            color: #555;
-            line-height: 1.6;
-        }
-        .agents-highlight {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 20px;
-            border-radius: 8px;
-            margin: 25px 0;
-            text-align: center;
-        }
-        .agents-highlight h3 {
-            margin: 0 0 10px;
-            font-size: 18px;
-        }
-        .agents-highlight p {
-            margin: 0;
-            font-size: 14px;
-            opacity: 0.95;
-        }
-        .button {
-            display: inline-block;
-            padding: 14px 30px;
-            margin: 25px 0;
-            background-color: #007BFF;
-            color: white;
-            text-decoration: none;
-            border-radius: 6px;
-            text-align: center;
-            font-size: 16px;
-            font-weight: 600;
-            transition: background-color 0.3s;
-        }
-        .button:hover {
-            background-color: #0056b3;
-        }
-        .support-section {
-            margin-top: 25px;
-            padding: 15px;
-            background-color: #e7f3ff;
-            border-left: 4px solid #007BFF;
-            border-radius: 4px;
-            font-size: 14px;
-            color: #555;
-        }
-        .footer {
-            background-color: #f4f4f4;
-            padding: 20px;
-            text-align: center;
-            color: #777;
-            font-size: 12px;
-            border-top: 1px solid #ddd;
-        }
-        .footer p {
-            margin: 5px 0;
-        }
-        .footer a {
-            color: #007BFF;
-            text-decoration: none;
-        }
-        p {
-            margin: 0 0 15px;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>🎉 Welcome to AISA™!</h1>
-            <p>Your Gateway to Intelligent AI Agents</p>
-        </div>
-        <div class="content">
-            <p class="welcome-message">Hello {name},</p>
-            <p class="intro-text">
-                We're thrilled to welcome you to AISA™, your intelligent AI chat assistant! 
-                Your journey into the future of AI-powered solutions starts here. Whether you're looking to 
-                explore cutting-edge AI capabilities, AISA™ is here to help with 
-                everything you need.
-            </p>
-
-            <div class="agents-highlight">
-                <h3>🤖 Discover Our AI Agents</h3>
-                <p>
-                    Explore a diverse collection of specialized AI agents designed to solve real-world problems. 
-                    From customer service bots to data analysis assistants, creative content generators to 
-                    productivity enhancers – find the perfect AI agent for your needs.
-                </p>
-            </div>
-
-            <div class="features-section">
-                <p class="features-title">🚀 Here's how to get started:</p>
-                <ul class="features-list">
-                    <li><strong>Try Image Generation:</strong> Generate stunning AI images from text descriptions with our image generation feature.</li>
-                    <li><strong>Use Deep Search:</strong> Perform intelligent web searches and get comprehensive analysis of results directly in the chat.</li>
-                    <li><strong>Try Before You Buy:</strong> Test drive AI agents with free trials to find the perfect match for your requirements.</li>
-                    <li><strong>Customize Your Experience:</strong> Configure agents to work exactly how you want them, with personalized settings and integrations.</li>
-                    <li><strong>Join the Community:</strong> Connect with other AI enthusiasts, share experiences, and stay updated on the latest AI innovations.</li>
-                    <li><strong>24/7 Support:</strong> Our dedicated support team is always here to help you get the most out of AISA.</li>
-                </ul>
-            </div>
-
-            <div style="text-align: center;">
-                <a href="{dashboardUrl}" class="button">Explore AI Agents Now</a>
-            </div>
-
-            <div class="support-section">
-                <strong>💡 Pro Tip:</strong> Try image generation and deep search features with AISA! 
-                Check out our trending section for the top-rated AI solutions loved by our community.
-            </div>
-
-            <p class="intro-text" style="margin-top: 25px;">
-                Thank you for choosing AISA™. We're committed to bringing you the most advanced and 
-                reliable AI agents to transform how you work, create, and innovate.
-            </p>
-        </div>
-        <div class="footer">
-            <p><strong>AISA™</strong> - Your Intelligent AI Chat Assistant</p>
-            <p>&copy; ${new Date().getFullYear()} AISA™. All rights reserved.</p>
-            <p>Need assistance? Reach out to us at <a href="mailto:support@aimall.com">support@aimall.com</a></p>
-            <p style="margin-top: 10px;">
-                <a href="{privacyUrl}">Privacy Policy</a> | 
-                <a href="{termsUrl}">Terms of Service</a>
-            </p>
-        </div>
+export const Verification_Email_Template = wrapAisaEmail({
+  title: 'Verify Your Email - AISA™',
+  heading: 'Verify Your Email',
+  subtitle: 'Complete your AISA™ account registration',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 18px;color:#475569;">
+      Thank you for creating an account with <strong>AISA™</strong>. Use the verification code below to confirm your email address:
+    </p>
+    <div style="margin:22px 0;padding:18px;background-color:#F5F3FF;border:2px dashed #6D4AFF;border-radius:14px;text-align:center;">
+      <span style="font-size:32px;font-weight:800;letter-spacing:6px;color:#5B46F6;font-family:'Courier New',monospace;">{verificationCode}</span>
     </div>
-</body>
-</html>
-`;
-
-export const Reset_Password_OTP_Template = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reset Your Password - AISA™</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            margin: 0;
-            padding: 0;
-            background-color: #f4f4f4;
-            line-height: 1.6;
-        }
-        .container {
-            max-width: 600px;
-            margin: 30px auto;
-            background: #ffffff;
-            border-radius: 8px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-            overflow: hidden;
-            border: 1px solid #ddd;
-        }
-        .header {
-            background-color: #FF5733;
-            color: white;
-            padding: 30px 20px;
-            text-align: center;
-        }
-        .header h1 {
-            margin: 0;
-            font-size: 26px;
-            font-weight: bold;
-        }
-        .content {
-            padding: 30px 25px;
-            color: #333;
-        }
-        .greeting {
-            font-size: 16px;
-            margin-bottom: 20px;
-            color: #333;
-        }
-        .otp-code {
-            display: block;
-            margin: 25px 0;
-            font-size: 32px;
-            color: #FF5733;
-            background: #fff5f2;
-            border: 2px dashed #FF5733;
-            padding: 20px;
-            text-align: center;
-            border-radius: 8px;
-            font-weight: bold;
-            letter-spacing: 6px;
-            font-family: 'Courier New', monospace;
-        }
-        .info-text {
-            font-size: 15px;
-            color: #555;
-            margin: 15px 0;
-        }
-        .footer {
-            background-color: #f4f4f4;
-            padding: 20px;
-            text-align: center;
-            color: #777;
-            font-size: 12px;
-            border-top: 1px solid #ddd;
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>🔒 Reset Your Password</h1>
-        </div>
-        <div class="content">
-            <p class="greeting">Hello {name},</p>
-            <p class="info-text">
-                We received a request to reset your password. Use the following OTP code to proceed with the reset:
-            </p>
-            <span class="otp-code">{otpCode}</span>
-            <p class="info-text">
-                This code is valid for 15 minutes. If you did not request a password reset, please ignore this email.
-            </p>
-        </div>
-        <div class="footer">
-            <p><strong>AISA™</strong> - Secure & Intelligent AI Chat</p>
-        </div>
+    <div style="background-color:#FAF5FF;border-left:4px solid #7C3AED;padding:12px 14px;border-radius:6px;margin:18px 0;font-size:13.5px;color:#4B5563;">
+      This verification code expires in <strong>15 minutes</strong>.
     </div>
-</body>
-</html>
-`;
+    <p style="margin:16px 0 0;font-size:13px;color:#64748B;">
+      If you did not sign up for AISA™, you can safely ignore this email.
+    </p>
+  `,
+});
 
-export const Reset_Password_Email_Template = `
-<!DOCTYPE html>
-        <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                        <title>Reset Your Password - AISA™</title>
-                        <style>
-                            body {
-                                font - family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-                            margin: 0;
-                            padding: 0;
-                            background-color: #f4f4f4;
-                            color: #333;
-                            line-height: 1.6;
-        }
-                            .container {
-                                max - width: 600px;
-                            margin: 30px auto;
-                            background: #ffffff;
-                            border-radius: 8px;
-                            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-                            overflow: hidden;
-                            border: 1px solid #ddd;
-        }
-                            .header {
-                                background - color: #FF5733;
-                            color: white;
-                            padding: 30px 20px;
-                            text-align: center;
-        }
-                            .header h1 {
-                                margin: 0;
-                            font-size: 26px;
-                            font-weight: bold;
-        }
-                            .content {
-                                padding: 30px 25px;
-        }
-                            .button {
-                                display: inline-block;
-                            padding: 14px 30px;
-                            margin: 25px 0;
-                            background-color: #FF5733;
-                            color: white;
-                            text-decoration: none;
-                            border-radius: 6px;
-                            text-align: center;
-                            font-size: 16px;
-                            font-weight: 600;
-                            transition: background-color 0.3s;
-        }
-                            .button:hover {
-                                background - color: #E64A19;
-        }
-                            .footer {
-                                background - color: #f4f4f4;
-                            padding: 20px;
-                            text-align: center;
-                            color: #777;
-                            font-size: 12px;
-                            border-top: 1px solid #ddd;
-        }
-                        </style>
-                    </head>
-                    <body>
-                        <div class="container">
-                            <div class="header">
-                                <h1>🔒 Reset Your Password</h1>
-                            </div>
-                            <div class="content">
-                                <p>Hello {name},</p>
-                                <p>We received a request to reset your password for your AISA™ account. Click the button below to proceed:</p>
-                                <div style="text-align: center;">
-                                    <a href="{resetUrl}" class="button">Reset Password</a>
-                                </div>
-                                <p>If you didn't request a password reset, you can safely ignore this email.</p>
-                            </div>
-                            <div class="footer">
-                                <p><strong>AISA™</strong> - Secure & Intelligent AI Chat</p>
-                            </div>
-                        </div>
-                    </body>
-                </html>
-                `;
-
-export const Password_Change_Success_Template = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Password Changed Successfully - AISA™</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; margin: 0; padding: 0; background-color: #f4f4f4; color: #333; line-height: 1.6; }
-        .container { max-width: 600px; margin: 30px auto; background: #ffffff; border-radius: 8px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1); overflow: hidden; border: 1px solid #ddd; }
-        .header { background-color: #28a745; color: white; padding: 30px 20px; text-align: center; }
-        .header h1 { margin: 0; font-size: 26px; font-weight: bold; }
-        .content { padding: 30px 25px; }
-        .footer { background-color: #f4f4f4; padding: 20px; text-align: center; color: #777; font-size: 12px; border-top: 1px solid #ddd; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>✅ Password Changed</h1>
-        </div>
-        <div class="content">
-            <p>Hello {name},</p>
-            <p>Your password for AISA™ has been successfully updated.</p>
-            <p>If you did not make this change, please contact our support team immediately.</p>
-        </div>
-        <div class="footer">
-            <p><strong>AISA™</strong> - Secure & Intelligent AI Chat</p>
-        </div>
+export const Welcome_Email_Template = wrapAisaEmail({
+  title: 'Welcome to AISA™',
+  heading: 'Welcome to AISA™',
+  subtitle: 'Your Intelligent AI Assistant is Ready',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 18px;color:#475569;">
+      Your <strong>AISA™</strong> account is verified and ready! Start chatting, analyzing photos and documents, using live voice commands, and exploring specialized AI assistants.
+    </p>
+    <div style="background-color:#F5F3FF;border:1px solid #DDD6FE;border-radius:14px;padding:16px 18px;margin:18px 0;">
+      <p style="margin:0 0 10px;font-weight:700;color:#5B46F6;">What you can do with AISA™:</p>
+      <ul style="margin:0;padding-left:18px;color:#475569;font-size:14px;">
+        <li style="margin-bottom:6px;">Ask questions, brainstorm ideas, and write faster with AI chat.</li>
+        <li style="margin-bottom:6px;">Upload images or documents directly for instant analysis.</li>
+        <li>Use live voice input and manage reminders seamlessly.</li>
+      </ul>
     </div>
-</body>
-</html>
-`;
+    <div style="text-align:center;margin:24px 0 8px;">
+      <a href="{dashboardUrl}" style="display:inline-block;padding:13px 28px;background:linear-gradient(135deg,#5B46F6 0%,#7C3AED 100%);color:#FFFFFF;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px;">Open AISA™</a>
+    </div>
+  `,
+});
 
+export const Reset_Password_OTP_Template = wrapAisaEmail({
+  title: 'Reset Your Password - AISA™',
+  heading: 'Reset Your Password',
+  subtitle: 'One-Time Password (OTP)',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 18px;color:#475569;">
+      We received a request to reset the password for your <strong>AISA™</strong> account. Enter this OTP code in the app to continue:
+    </p>
+    <div style="margin:22px 0;padding:18px;background-color:#F5F3FF;border:2px dashed #6D4AFF;border-radius:14px;text-align:center;">
+      <span style="font-size:32px;font-weight:800;letter-spacing:6px;color:#5B46F6;font-family:'Courier New',monospace;">{otpCode}</span>
+    </div>
+    <div style="background-color:#FAF5FF;border-left:4px solid #7C3AED;padding:12px 14px;border-radius:6px;margin:18px 0;font-size:13.5px;color:#4B5563;">
+      This OTP expires in <strong>10 minutes</strong>. If you didn't request a password reset, please ignore this email.
+    </div>
+  `,
+});
 
-// Helper function to replace placeholders in templates
+export const Reset_Password_Email_Template = wrapAisaEmail({
+  title: 'Reset Your Password - AISA™',
+  heading: 'Reset Your Password',
+  subtitle: 'Password Recovery Request',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 18px;color:#475569;">
+      Click the button below to choose a new password for your <strong>AISA™</strong> account:
+    </p>
+    <div style="text-align:center;margin:24px 0;">
+      <a href="{resetUrl}" style="display:inline-block;padding:13px 28px;background:linear-gradient(135deg,#5B46F6 0%,#7C3AED 100%);color:#FFFFFF;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px;">Reset Password</a>
+    </div>
+    <p style="margin:0;font-size:13px;color:#64748B;">
+      If you did not request a password reset, you can safely disregard this message.
+    </p>
+  `,
+});
+
+export const Password_Change_Success_Template = wrapAisaEmail({
+  title: 'Password Updated - AISA™',
+  heading: 'Password Updated',
+  subtitle: 'Account Security Confirmation',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 16px;color:#475569;">
+      Your <strong>AISA™</strong> account password has been successfully updated.
+    </p>
+    <div style="background-color:#F5F3FF;border-left:4px solid #6D4AFF;padding:12px 14px;border-radius:6px;font-size:13.5px;color:#4B5563;">
+      If you did not make this change, please reset your password immediately or contact AISA™ support.
+    </div>
+  `,
+});
+
+export const Login_Alert_Email_Template = wrapAisaEmail({
+  title: 'Sign-In Activity - AISA™',
+  heading: 'New Sign-In to AISA™',
+  subtitle: 'Account Activity Notification',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 16px;color:#475569;">
+      Your <strong>AISA™</strong> account was just signed in. Here are the sign-in details:
+    </p>
+    <div style="background-color:#F5F3FF;border:1px solid #DDD6FE;border-radius:14px;padding:14px 16px;margin:16px 0;font-size:14px;color:#312E59;">
+      <p style="margin:0 0 6px;"><strong>Device:</strong> {deviceLabel}</p>
+      <p style="margin:0 0 6px;"><strong>IP Address:</strong> {ip}</p>
+      <p style="margin:0;"><strong>Time:</strong> {timestamp}</p>
+    </div>
+    <p style="margin:0;font-size:13px;color:#64748B;">
+      If this was you, no further action is needed. If you didn't sign in, please reset your password right away.
+    </p>
+  `,
+});
+
+export const New_Device_Alert_Email_Template = wrapAisaEmail({
+  title: 'New Device Sign-In Alert - AISA™',
+  heading: 'New Device Sign-In Detected',
+  subtitle: 'Security Alert for Your AISA™ Account',
+  headerGradient: 'linear-gradient(135deg, #4F46E5 0%, #9333EA 100%)',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 16px;color:#475569;">
+      Your <strong>AISA™</strong> account was just opened on a <strong>new or unrecognized device</strong>:
+    </p>
+    <div style="background-color:#FAF5FF;border:1.5px solid #C4B5FD;border-radius:14px;padding:14px 16px;margin:16px 0;font-size:14px;color:#312E59;">
+      <p style="margin:0 0 6px;"><strong>Device:</strong> {deviceLabel}</p>
+      <p style="margin:0 0 6px;"><strong>IP Address:</strong> {ip}</p>
+      <p style="margin:0;"><strong>Time:</strong> {timestamp}</p>
+    </div>
+    <div style="background-color:#FEF2F2;border-left:4px solid #EF4444;padding:12px 14px;border-radius:6px;margin:16px 0 0;font-size:13.5px;color:#7F1D1D;">
+      <strong>Wasn't you?</strong> Please reset your AISA™ password immediately to secure your account.
+    </div>
+  `,
+});
+
+export const Account_Deleted_Email_Template = wrapAisaEmail({
+  title: 'Account Deleted - AISA™',
+  heading: 'Account Deleted',
+  subtitle: 'Confirmation for Your AISA™ Account',
+  bodyHtml: `
+    <p style="margin:0 0 14px;font-size:16px;color:#1E1B4B;">Hello <strong>{name}</strong>,</p>
+    <p style="margin:0 0 16px;color:#475569;">
+      This confirms that your <strong>AISA™</strong> account (<strong>{email}</strong>) and associated chat data have been permanently deleted.
+    </p>
+    <div style="background-color:#F5F3FF;border:1px solid #DDD6FE;border-radius:14px;padding:14px 16px;margin:16px 0;font-size:14px;color:#312E59;">
+      <p style="margin:0 0 6px;"><strong>Account:</strong> {email}</p>
+      <p style="margin:0;"><strong>Deleted At:</strong> {timestamp}</p>
+    </div>
+    <div style="background-color:#FAF5FF;border-left:4px solid #7C3AED;padding:12px 14px;border-radius:6px;margin:16px 0 0;font-size:13.5px;color:#4B5563;">
+      Thank you for using AISA™. You are always welcome to create a new account anytime.
+    </div>
+  `,
+});
+
 export const renderEmailTemplate = (template, data) => {
-    let rendered = template;
-
-    // Replace all placeholders with actual data
-    Object.keys(data).forEach(key => {
-        const placeholder = new RegExp(`{${key}}`, 'g');
-        rendered = rendered.replace(placeholder, data[key] || '');
-    });
-
-    return rendered;
+  let rendered = template;
+  Object.keys(data).forEach((key) => {
+    const placeholder = new RegExp(`{${key}}`, 'g');
+    rendered = rendered.replace(placeholder, data[key] || '');
+  });
+  return rendered;
 };
 
-// Helper function to create plain text version (Important for spam prevention!)
 export const stripHTMLToText = (html) => {
-    return html
-        .replace(/<style[^>]*>.*?<\/style>/gi, '')
-        .replace(/<script[^>]*>.*?<\/script>/gi, '')
-        .replace(/<[^>]+>/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+  return html
+    .replace(/<style[^>]*>.*?<\/style>/gi, '')
+    .replace(/<script[^>]*>.*?<\/script>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 };
-
-// Usage Examples:
-/*
-// Verification Email
-const verificationEmail = renderEmailTemplate(Verification_Email_Template, {
-    name: 'John Doe',
-    verificationCode: '123456'
-});
-
-// Welcome Email
-const welcomeEmail = renderEmailTemplate(Welcome_Email_Template, {
-    name: 'John Doe',
-    dashboardUrl: 'https://aimall.com/dashboard',
-    unsubscribeUrl: 'https://aimall.com/unsubscribe',
-    privacyUrl: 'https://aimall.com/privacy',
-    termsUrl: 'https://aimall.com/terms'
-});
-
-// Create plain text version
-const plainText = stripHTMLToText(welcomeEmail);
-*/

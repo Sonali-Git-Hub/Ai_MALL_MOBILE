@@ -1,8 +1,10 @@
 import express from "express"
+import sharp from "sharp"
 import userModel from "../models/User.js"
 import { verifyToken } from "../middleware/authorization.js"
 import Transaction from "../models/Transaction.js"
 import Agent from "../models/Agents.js"
+import { sendAccountDeletedEmail } from "../utils/Email.js"
 import { upload, uploadToCloudinary } from "../services/cloudinary.service.js"
 
 const route = express.Router()
@@ -45,6 +47,36 @@ route.delete("/notifications/:id", verifyToken, async (req, res) => {
     try {
         const Notification = (await import('../models/Notification.js')).default;
         await Notification.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Register / unregister device Expo push token for background heads-up notifications
+route.post("/push-token", verifyToken, async (req, res) => {
+    try {
+        const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (!token) {
+            return res.status(400).json({ error: "Push token is required" });
+        }
+        await userModel.findByIdAndUpdate(req.user.id, {
+            $addToSet: { expoPushTokens: token },
+        });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+route.delete("/push-token", verifyToken, async (req, res) => {
+    try {
+        const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+        if (token) {
+            await userModel.findByIdAndUpdate(req.user.id, {
+                $pull: { expoPushTokens: token },
+            });
+        }
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -147,7 +179,7 @@ route.put("/profile", verifyToken, async (req, res) => {
 
         if (name) user.name = name;
         if (email) user.email = email;
-        if (avatar) user.avatar = avatar;
+        if (avatar !== undefined) user.avatar = avatar;
         if (bio !== undefined) user.bio = bio;
         if (description !== undefined) user.description = description;
         if (companyName) user.companyName = companyName;
@@ -167,6 +199,51 @@ route.put("/profile", verifyToken, async (req, res) => {
     } catch (error) {
         console.log(error);
         res.status(500).json({ msg: "Something went wrong" });
+    }
+});
+
+// POST /api/user/avatar - Compress avatar with sharp, upload to Cloudinary (with data-URI fallback)
+route.post("/avatar", verifyToken, async (req, res) => {
+    try {
+        const { imageBase64 } = req.body;
+        if (!imageBase64) {
+            return res.status(400).json({ error: "imageBase64 is required" });
+        }
+
+        const cleanB64 = String(imageBase64).replace(/^data:[^;]+;base64,/, '');
+        const rawBuffer = Buffer.from(cleanB64, 'base64');
+
+        // Resize & compress to a small 256x256 WebP (~10-25 KB) for fast upload
+        const optimizedBuffer = await sharp(rawBuffer)
+            .rotate()
+            .resize(256, 256, { fit: 'cover' })
+            .webp({ quality: 80 })
+            .toBuffer();
+
+        let avatarUrl = '';
+        try {
+            const uploadResult = await uploadToCloudinary(optimizedBuffer, {
+                folder: 'user_avatars',
+                public_id: `avatar_${req.user.id}_${Date.now()}`,
+            });
+            avatarUrl = uploadResult.secure_url;
+        } catch (cloudErr) {
+            console.warn('[AVATAR UPLOAD] Cloudinary failed, saving optimized data URI:', cloudErr?.message || cloudErr);
+            avatarUrl = `data:image/webp;base64,${optimizedBuffer.toString('base64')}`;
+        }
+
+        const user = await userModel.findByIdAndUpdate(
+            req.user.id,
+            { avatar: avatarUrl },
+            { new: true }
+        ).select('-password');
+
+        if (!user) return res.status(404).json({ error: "User not found" });
+
+        return res.status(200).json({ avatar: user.avatar, user });
+    } catch (error) {
+        console.error('[AVATAR UPLOAD ERROR]', error);
+        return res.status(500).json({ error: "Failed to upload profile photo" });
     }
 });
 
@@ -291,6 +368,33 @@ route.put("/:id/block", verifyToken, async (req, res) => {
     }
 });
 
+// DELETE /api/user/me - Authenticated user deletes their own account
+route.delete("/me", verifyToken, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const user = await userModel.findById(userId);
+        if (!user) return res.status(404).json({ error: "User not found" });
+
+        const userEmail = user.email;
+        const userName = user.name;
+
+        const ChatSession = (await import('../models/ChatSession.js')).default;
+        await ChatSession.deleteMany({ userId });
+        await userModel.findByIdAndDelete(userId);
+
+        if (userEmail) {
+            void sendAccountDeletedEmail(userEmail, userName).catch((emailErr) =>
+                console.error('[DELETE SELF ACCOUNT EMAIL ERROR]', emailErr)
+            );
+        }
+
+        return res.status(200).json({ message: "Account deleted successfully" });
+    } catch (err) {
+        console.error('[DELETE SELF ACCOUNT ERROR]', err);
+        return res.status(500).json({ error: "Failed to delete account" });
+    }
+});
+
 // DELETE /api/user/:id - Admin only, delete user
 route.delete("/:id", verifyToken, async (req, res) => {
     try {
@@ -304,7 +408,16 @@ route.delete("/:id", verifyToken, async (req, res) => {
             return res.status(403).json({ error: "Cannot delete yourself" });
         }
 
+        const userEmail = user.email;
+        const userName = user.name;
+
         await userModel.findByIdAndDelete(userId);
+
+        if (userEmail) {
+            void sendAccountDeletedEmail(userEmail, userName).catch((emailErr) =>
+                console.error('[DELETE USER EMAIL ERROR]', emailErr)
+            );
+        }
 
         res.json({ message: "User deleted successfully", id: userId });
 

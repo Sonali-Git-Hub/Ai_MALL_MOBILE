@@ -6,6 +6,37 @@ import { GoogleAuth } from 'google-auth-library';
 // Helper function to generate image using Vertex AI (Imagen 3)
 export const generateImageFromPrompt = async (prompt) => {
     try {
+        if (process.env.OPENAI_API_KEY && process.env.AI_PROVIDER !== 'vertex') {
+            console.log(`[OPENAI IMAGE] Triggered for: "${prompt}"`);
+            const oaiResp = await axios.post(
+                'https://api.openai.com/v1/images/generations',
+                {
+                    model: process.env.OPENAI_IMAGE_MODEL || 'dall-e-3',
+                    prompt,
+                    n: 1,
+                    size: '1024x1024',
+                    response_format: 'b64_json',
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+                        'Content-Type': 'application/json',
+                    },
+                    timeout: 45000,
+                }
+            );
+            const b64 = oaiResp.data?.data?.[0]?.b64_json;
+            if (b64) {
+                const cloudResult = await uploadToCloudinary(Buffer.from(b64, 'base64'), {
+                    folder: 'generated_images',
+                    public_id: `oai_${Date.now()}`,
+                });
+                logger.info(`[OPENAI IMAGE] Success: ${cloudResult.secure_url}`);
+                return cloudResult.secure_url;
+            }
+            throw new Error('OpenAI did not return image data.');
+        }
+
         console.log(`[VERTEX IMAGE] Triggered for: "${prompt}"`);
 
         // Check if we have credentials to even attempt Vertex

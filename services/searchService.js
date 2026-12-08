@@ -20,9 +20,11 @@ export async function performWebSearch(query, maxResults = 5) {
             return await googleCustomSearch(query, maxResults);
         } else if (SEARCH_PROVIDER === 'serpapi' && SEARCH_API_KEY) {
             return await serpApiSearch(query, maxResults);
+        } else if (process.env.OPENAI_API_KEY) {
+            return await openAIWebSearch(query, maxResults);
         } else {
-            // Fallback: return mock data for testing
-            console.warn('[SEARCH] No API key configured, using mock data');
+            // Fallback: return mock data only when neither a Search API nor OpenAI key is configured
+            console.warn('[SEARCH] No Search or OpenAI API key configured, using mock data');
             return getMockSearchResults(query);
         }
     } catch (error) {
@@ -87,6 +89,83 @@ async function serpApiSearch(query, maxResults) {
             source: extractDomain(item.link)
         }))
     };
+}
+
+/**
+ * OpenAI built-in Web Search (Responses API `web_search` tool)
+ */
+async function openAIWebSearch(query, maxResults = 5) {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) return null;
+
+    const model = process.env.OPENAI_SEARCH_MODEL || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    const response = await axios.post(
+        'https://api.openai.com/v1/responses',
+        {
+            model,
+            tools: [{ type: 'web_search' }],
+            input: `Search the web for real-time, verified current information about: "${query}". Provide concise key facts, latest figures/dates, and source details.`,
+        },
+        {
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+            },
+            timeout: 45000,
+        }
+    );
+
+    const output = Array.isArray(response.data?.output) ? response.data.output : [];
+    const messageItem = output.find(item => item.type === 'message');
+    const textContent = (messageItem?.content || []).find(
+        part => part?.type === 'output_text' || typeof part?.text === 'string'
+    );
+    const summaryText = (textContent?.text || response.data?.output_text || '').trim();
+    const annotations = Array.isArray(textContent?.annotations)
+        ? textContent.annotations.filter(a => a?.type === 'url_citation' && a?.url)
+        : [];
+
+    if (!summaryText && annotations.length === 0) {
+        return null;
+    }
+
+    const results = [];
+    const seenUrls = new Set();
+
+    if (summaryText) {
+        const primaryUrl = annotations[0]?.url || 'https://openai.com';
+        results.push({
+            title: `Live Search Summary: ${query}`,
+            snippet: summaryText,
+            link: primaryUrl,
+            source: annotations[0]?.url ? extractDomain(primaryUrl) : 'Web Search',
+        });
+        if (annotations[0]?.url) {
+            seenUrls.add(annotations[0].url);
+        }
+    }
+
+    for (const citation of annotations) {
+        if (results.length >= maxResults) break;
+        if (!citation.url || seenUrls.has(citation.url)) continue;
+        seenUrls.add(citation.url);
+
+        const start = Math.max(0, (citation.start_index || 0) - 140);
+        const end = Math.min(summaryText.length, (citation.end_index || citation.start_index || 0) + 40);
+        const excerpt =
+            summaryText && end > start
+                ? summaryText.slice(start, end).trim()
+                : citation.title || `Source for ${query}`;
+
+        results.push({
+            title: citation.title || extractDomain(citation.url),
+            snippet: excerpt,
+            link: citation.url,
+            source: extractDomain(citation.url),
+        });
+    }
+
+    return results.length > 0 ? { results } : null;
 }
 
 /**

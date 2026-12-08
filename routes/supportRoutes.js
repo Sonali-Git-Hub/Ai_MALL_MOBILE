@@ -1,7 +1,7 @@
 import express from 'express';
 import SupportTicket from '../models/SupportTicket.js';
 import User from '../models/User.js';
-import { sendContactAdminEmail } from '../utils/Email.js';
+import { sendContactAdminEmail, sendSupportTicketEmail } from '../utils/Email.js';
 
 const router = express.Router();
 
@@ -24,20 +24,39 @@ router.post('/', async (req, res) => {
 
         await newTicket.save();
 
-        // If it's an Admin Support Request, try to email the admin
+        // Forward every submitted support ticket to ai.mall@uwo24.com
+        try {
+            let resolvedName = senderName;
+            if (!resolvedName && userId) {
+                const senderUser = await User.findById(userId).select('name');
+                if (senderUser?.name) resolvedName = senderUser.name;
+            }
+            await sendSupportTicketEmail({
+                ticketId: newTicket._id,
+                email,
+                senderName: resolvedName || 'App User',
+                issueType,
+                subject: subject || issueType,
+                message,
+            });
+        } catch (emailErr) {
+            console.error("Failed to send support ticket email:", emailErr);
+        }
+
+        // If it's an Admin Support Request, also notify vendor-contact channel if configured
         if (issueType === 'AdminSupport') {
             try {
-                // Find Admin Email
-                const admin = await User.findOne({ role: 'admin' }).select('email');
-                const adminEmail = admin ? admin.email : process.env.EMAIL; // Fallback to system email if no admin found
+                const vendor = userId ? await User.findById(userId).select('name') : null;
+                const vendorName = vendor ? vendor.name : (senderName || 'Vendor');
 
-                const vendor = await User.findById(userId).select('name');
-                const vendorName = vendor ? vendor.name : 'Vendor';
-
-                await sendContactAdminEmail(adminEmail, vendorName, email, subject || issueType, message);
+                await sendContactAdminEmail({
+                    name: vendorName,
+                    email,
+                    subject: subject || issueType,
+                    message,
+                });
             } catch (emailErr) {
                 console.error("Failed to trigger admin email:", emailErr);
-                // Don't fail the request, just log it. The ticket is saved.
             }
         }
 
